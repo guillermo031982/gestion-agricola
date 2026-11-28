@@ -107,7 +107,7 @@ function invoiceForm(inv, opts = {}) {
     q('#ifScan').disabled = true; q('#ifSave').disabled = true;
     try {
       const r = await OCR.scan(blob, t => { const e = q('#ifOcrTxt'); if (e) e.textContent = t; });
-      const p = InvoiceParse.parse(r.text); holder.ocr = { text: r.text, confidence: r.confidence };
+      const p = r.parsed || InvoiceParse.parse(r.text); holder.ocr = { text: r.text, confidence: r.confidence };
       const got = [];
       if (p.total != null) { q('#ifAmount').value = String(p.total).replace('.', ','); got.push('importe'); }
       if (p.date) { q('#ifDate').value = p.date; got.push('fecha'); }
@@ -116,7 +116,7 @@ function invoiceForm(inv, opts = {}) {
       showCands(p.candidates);
       const sure = got.includes('importe') && p.totalConfident;
       st.className = 'ocr-status ' + (sure ? 'ok' : 'warn');
-      st.innerHTML = got.length ? (sure ? `✔️ Leído: ${got.join(', ')}. <b>Revisa los datos</b> antes de guardar.` : `⚠️ Leído: ${got.join(', ')}. ${got.includes('importe') ? '<b>No encontré la línea de TOTAL: comprueba bien el importe</b> o elige otro de la lista.' : 'Falta el importe.'}`) : '⚠️ No se pudo leer nada con claridad. Rellena los datos a mano o repite la foto con más luz.';
+      st.innerHTML = got.length ? (sure ? `✔️ Leído: ${got.join(', ')}. <b>Revisa los datos</b> antes de guardar.` : `⚠️ Leído: ${got.join(', ')}. ${got.includes('importe') ? (p.conflict ? '<b>Hay cifras parecidas (el ticket se ve borroso): comprueba bien el importe</b> y elige el correcto de la lista.' : '<b>No encontré la línea de TOTAL: comprueba bien el importe</b> o elige otro de la lista.') : 'Falta el importe.'}`) : '⚠️ No se pudo leer nada con claridad. Rellena los datos a mano o repite la foto con más luz.';
     } catch (e) { st.className = 'ocr-status warn'; st.innerHTML = '⚠️ No se pudo escanear (' + esc(e.message || e) + '). Puedes rellenar los datos a mano.'; }
     finally { q('#ifScan').disabled = false; q('#ifSave').disabled = false; }
   }
