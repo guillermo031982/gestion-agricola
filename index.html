@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f5d34">
+<meta name="description" content="Gestión agrícola de tu finca: parcela del Catastro, punto GPS de referencia, plantas con fecha, luna, tamaño y fotos.">
+<title>Mi Finca · Gestión agrícola</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><img src="icons/icon-192.png" alt=""><span>Mi Finca</span></div>
+  <button id="parcelPicker" class="parcel-picker" aria-label="Cambiar parcela"><span id="parcelName">Sin parcela</span> ▾</button>
+</header>
+
+<main>
+  <!-- MAPA -->
+  <section id="view-map" class="view active">
+    <div id="map"></div>
+    <div id="gpsBadge" class="gps-badge" hidden>GPS: <b id="gpsAcc">–</b></div>
+    <div class="map-actions">
+      <button id="btnLocate" class="fab small" title="Ver mi posición" aria-label="Ver mi posición">◎</button>
+      <button id="btnRef" class="fab secondary">📍 Punto de referencia</button>
+      <button id="btnAddPlant" class="fab primary">🌱 Añadir planta aquí</button>
+    </div>
+  </section>
+
+  <!-- PLANTAS -->
+  <section id="view-plants" class="view">
+    <div class="pad">
+      <div class="row">
+        <input id="plantSearch" type="search" placeholder="Buscar planta…" autocomplete="off">
+        <select id="plantSort" aria-label="Ordenar">
+          <option value="recent">Más recientes</option>
+          <option value="name">Nombre</option>
+          <option value="old">Más antiguas</option>
+        </select>
+      </div>
+      <div id="plantList" class="list"></div>
+    </div>
+  </section>
+
+  <!-- PARCELAS -->
+  <section id="view-parcels" class="view">
+    <div class="pad">
+      <div class="card">
+        <h2>Añadir parcela del Catastro</h2>
+        <label for="rcInput">Referencia catastral (14 o 20 caracteres)</label>
+        <input id="rcInput" type="text" inputmode="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="Ej.: 38026A00100001">
+        <button id="btnRcSearch" class="btn primary block">🔎 Buscar en el Catastro</button>
+        <p class="hint">Se consulta la Sede Electrónica del Catastro: superficie, localización y contorno de la parcela.</p>
+        <div id="rcResult"></div>
+      </div>
+      <h2 class="section-title">Mis parcelas</h2>
+      <div id="parcelList" class="list"></div>
+    </div>
+  </section>
+
+  <!-- AJUSTES -->
+  <section id="view-settings" class="view">
+    <div class="pad">
+      <div class="card">
+        <h2>Copia de seguridad</h2>
+        <p class="hint">Exporta todo (parcelas, plantas, historial y fotos) a un archivo JSON. Guárdalo en Drive o en el ordenador.</p>
+        <button id="btnExport" class="btn primary block">⬇️ Exportar datos</button>
+        <label class="btn block file-btn">⬆️ Importar copia
+          <input id="importFile" type="file" accept="application/json,.json" hidden>
+        </label>
+        <p id="storageInfo" class="hint"></p>
+      </div>
+      <div class="card">
+        <h2>GPS</h2>
+        <label for="gpsTarget">Precisión objetivo al fijar un punto</label>
+        <select id="gpsTarget">
+          <option value="3">3 m (esperar más)</option>
+          <option value="5" selected>5 m</option>
+          <option value="10">10 m</option>
+          <option value="20">20 m (rápido)</option>
+        </select>
+        <p class="hint">Al fijar la referencia o añadir una planta, la app espera hasta 20 s y se queda con la lectura más precisa.</p>
+      </div>
+      <div class="card">
+        <h2>Instalar en Android</h2>
+        <p>En Chrome, abre el menú ⋮ y pulsa <b>Instalar aplicación</b> (o <b>Añadir a pantalla de inicio</b>).</p>
+        <button id="btnInstall" class="btn block" hidden>📲 Instalar ahora</button>
+      </div>
+      <div class="card">
+        <h2>Acerca de</h2>
+        <p class="hint">Mi Finca <span id="appVersion"></span>. Datos guardados solo en este dispositivo. Cartografía: © Catastro (DG del Catastro), PNOA © IGN, ortofoto © GRAFCAN, © colaboradores de OpenStreetMap. Fase lunar calculada con SunCalc.</p>
+        <p class="hint">Próximamente: riego, tratamientos y cosechas.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<nav class="tabbar">
+  <button data-view="map" class="active"><span>🗺️</span>Mapa</button>
+  <button data-view="plants"><span>🌳</span>Plantas</button>
+  <button data-view="parcels"><span>📐</span>Parcelas</button>
+  <button data-view="settings"><span>⚙️</span>Ajustes</button>
+</nav>
+
+<!-- Hoja modal genérica -->
+<div id="sheet" class="sheet" hidden>
+  <div class="sheet-backdrop" data-close></div>
+  <div class="sheet-panel" role="dialog" aria-modal="true">
+    <div class="sheet-head">
+      <h2 id="sheetTitle"></h2>
+      <button class="icon-btn" data-close aria-label="Cerrar">✕</button>
+    </div>
+    <div id="sheetBody" class="sheet-body"></div>
+  </div>
+</div>
+
+<!-- Cámara -->
+<div id="camera" class="camera" hidden>
+  <video id="camVideo" playsinline autoplay muted></video>
+  <div class="cam-bar">
+    <button id="camCancel" class="btn">Cancelar</button>
+    <button id="camShoot" class="shutter" aria-label="Hacer foto"></button>
+    <button id="camFlip" class="btn">🔄</button>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<input id="fileCapture" type="file" accept="image/*" capture="environment" hidden>
+<input id="fileGallery" type="file" accept="image/*" hidden>
+
+<script src="vendor/leaflet.js"></script>
+<script src="vendor/suncalc.js"></script>
+<script src="js/db.js"></script>
+<script src="js/geo.js"></script>
+<script src="js/moon.js"></script>
+<script src="js/catastro.js"></script>
+<script src="js/photos.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
