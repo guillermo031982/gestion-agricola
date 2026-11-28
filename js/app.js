@@ -1,5 +1,5 @@
 // Mi Finca · Gestión agrícola — lógica principal
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.3.1';
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtNum = n => Number(n).toLocaleString('es-ES');

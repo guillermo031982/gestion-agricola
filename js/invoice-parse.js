@@ -21,6 +21,14 @@ const InvoiceParse = (() => {
     }
     return out;
   }
+  // En una línea de TOTAL/EFECTIVO, "12718" o "12738" suele ser un importe al que el OCR comió la coma
+  function impliedAmount(line) {
+    if (amountsIn(line).length) return null;
+    const m = fixNums(line).match(/(?<![\d.,])(\d{4,6})(?![\d.,])/);
+    if (!m) return null;
+    const v = Number(m[1].slice(0, -2) + '.' + m[1].slice(-2));
+    return isFinite(v) && v >= 1 && v < 1e5 ? { value: Math.round(v * 100) / 100, index: m.index } : null;
+  }
 
   const TOTAL_WORD = /(?<![A-Z])T\s?[O0]\s?T\s?[A4]\s?[LI1|](?![A-Z])/g;
   const STRONG = /TOTAL\s*(A\s*)?PAGAR|TOTAL\s*FACTURA|TOTAL\s*FRA|IMPORTE\s*TOTAL|TOTAL\s*DOCUMENTO|TOTAL\s*TICKET|TOTAL\s*COMPRA|TOTAL\s*\(?\s*EUR|TOTAL\s*IMPORTE|A\s*PAGAR|LIQUIDO/g;
@@ -38,7 +46,8 @@ const InvoiceParse = (() => {
       if (after) return after.value;
       if (am.length) return am[am.length - 1].value;
       if (lines[i + 1]) { am = amountsIn(lines[i + 1]); if (am.length) return am[0].value; }
-      return null;
+      const imp = impliedAmount(lines[i]) || (lines[i + 1] ? impliedAmount(lines[i + 1]) : null);
+      return imp ? imp.value : null;
     };
     lines.forEach((raw, i) => {
       const U = up(fixNums(raw));
@@ -97,23 +106,49 @@ const InvoiceParse = (() => {
   }
   function findDate(lines, now = new Date()) {
     const cands = []; const maxT = now.getTime() + 3 * 864e5;
-    const mk = (d, m, y, score, i) => {
-      if (y < 100) y += 2000;
-      if (y < 2000 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return;
-      const dt = new Date(y, m - 1, d, 12); if (dt.getMonth() !== m - 1 || dt.getTime() > maxT) return;
-      const L = up(lines[i]); if (/VENCIMIENTO|VTO/.test(L)) score -= 10; if (/FECHA|DATE/.test(L)) score += 10;
-      cands.push({ iso: `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`, score: score - i * 0.01 });
+    const validDate = (d, m, y) => {
+      if (y < 2000 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+      const dt = new Date(y, m - 1, d, 12); if (dt.getMonth() !== m - 1 || dt.getTime() > maxT) return null;
+      return dt;
+    };
+    const yearVariants = raw => {
+      const s = String(raw).padStart(4, '0'), out = [], conf = { 0: '89', 1: '7', 2: '87', 3: '85', 4: '6', 5: '36', 6: '45', 7: '12', 8: '03', 9: '08' };
+      for (let i = 0; i < s.length; i++) for (const a of (conf[s[i]] || '')) out.push(s.slice(0, i) + a + s.slice(i + 1));
+      return out;
+    };
+    const mk = (d, m, yRaw, score, i) => {
+      const yStr = String(yRaw), four = yStr.length === 4;
+      // "26" → 2026; "0004" es un año de 4 cifras inválido, no un "04" de dos cifras
+      const literal = !four && +yStr < 100 ? 2000 + (+yStr) : +yStr;
+      const push = (y, sc) => {
+        const dt = validDate(d, m, y); if (!dt) return;
+        const L = up(lines[i]); if (/VENCIMIENTO|VTO/.test(L)) sc -= 10; if (/FECHA|DATE/.test(L)) sc += 10;
+        const yearsOff = Math.abs(dt.getTime() - now.getTime()) / (365.25 * 864e5);
+        cands.push({ iso: `${dt.getFullYear()}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`, score: sc - i * 0.01 - yearsOff * 0.15 });
+      };
+      if (validDate(d, m, literal)) push(literal, score);
+      else { // año imposible (2074, 7004): una cifra confundida, solo si cae cerca de hoy
+        const raw = four ? yStr : String(literal);
+        let best = null;
+        for (const v of yearVariants(raw)) {
+          const dt = validDate(d, m, +v); if (!dt) continue;
+          const off = Math.abs(dt.getFullYear() - now.getFullYear());
+          if (off > 6) continue;
+          if (!best || off < best.off) best = { y: +v, off };
+        }
+        if (best) push(best.y, score - 2);
+      }
     };
     lines.forEach((raw, i) => {
       const l = normDateLine(raw); let m;
       const r1 = /(?<!\d)(\d{1,2})\s*[\/\-.,]\s*(\d{1,2})\s*[\/\-.,]\s*(\d{4}|\d{2})(?!\d)/g;
-      while ((m = r1.exec(l))) mk(+m[1], +m[2], +m[3], m[3].length === 4 ? 5 : 3, i);
+      while ((m = r1.exec(l))) mk(+m[1], +m[2], m[3], m[3].length === 4 ? 5 : 3, i);
       const r1b = /(?<!\d)(\d{1,2})\s+(\d{1,2})\s+(20\d{2})(?!\d)/g;
-      while ((m = r1b.exec(l))) mk(+m[1], +m[2], +m[3], 2, i);
+      while ((m = r1b.exec(l))) mk(+m[1], +m[2], m[3], 2, i);
       const r2 = /(?<!\d)(\d{4})\s*[\/\-.]\s*(\d{1,2})\s*[\/\-.]\s*(\d{1,2})(?!\d)/g;
-      while ((m = r2.exec(l))) mk(+m[3], +m[2], +m[1], 5, i);
+      while ((m = r2.exec(l))) mk(+m[3], +m[2], m[1], 5, i);
       const r3 = /(?<!\d)(\d{1,2})\s*(?:de\s+)?([A-Za-zñÑáéíóú]{3,10})\.?\s*(?:de\s+|del\s+)?(\d{4})/gi;
-      while ((m = r3.exec(l))) { const mo = MONTHS[strip(m[2]).toLowerCase()]; if (mo) mk(+m[1], mo, +m[3], 6, i); }
+      while ((m = r3.exec(l))) { const mo = MONTHS[strip(m[2]).toLowerCase()]; if (mo) mk(+m[1], mo, m[3], 6, i); }
     });
     cands.sort((a, b) => b.score - a.score);
     return cands[0] ? cands[0].iso : null;
@@ -121,16 +156,49 @@ const InvoiceParse = (() => {
 
   const ADDR = /\b(CTRA|CARRETERA|C\/|CALLE|CL\b|AVDA|AVENIDA|PLAZA|PZA|URB|URBANIZACION|POLIGONO|POL\b|LOCAL|KM|N\.?I\.?F|C\.?I\.?F|TEL|TLF|TELF|TELEFONO|FAX|WWW|HTTP|EMAIL|E-MAIL|C\.?P\b|FACTURA|TICKET|ALBARAN|SIMPLIFICADA|DUPLICADO|COPIA|ORIGINAL|CLIENTE|FECHA|HORA|CAJA|OPERADOR|ATENDIDO|DOCUMENTO|GRACIAS|DESCRIPCION|CANT|PRECIO|IMPORTE|TOTAL)\b|@|\b\d{5}\b/;
   const SUP_KW = /VIVERO|PLANTAS|AGRO|AGRICOL|JARDIN|GARDEN|SEMILLA|FERRETER|BRICO|COOPERATIVA|ALMACEN|SUMINISTRO|MATERIAL|FLORES|FLORIST|CENTRO|FARMACIA|SUPERMERCADO|GASOLINERA|HNOS|HERMANOS/;
+  const UI_LINE = /NUEVA FACTURA|ESCANEAR|TIENDA\s*\/\s*PROVEEDOR|FECHA DE LA FACTURA|CAMARA DEL TELEFONO|LINTERNA|ENFOCAR|LEIDO:|COMPRUEBA BIEN|ELIGE OTRO|DE LA LISTA|GALERIA|GUARDAR FACTURA|NITIDO/;
+  const KW_NAMES = ['VIVEROS', 'VIVERO', 'FERRETERIA', 'COOPERATIVA', 'GASOLINERA', 'SUPERMERCADO', 'JARDINERIA', 'AGRICOLA', 'FLORISTERIA', 'ALMACEN'];
+  function lev(a, b) {
+    a = up(a); b = up(b); const R = a.length, C = b.length, m = new Array(R + 1);
+    for (let i = 0; i <= R; i++) { m[i] = new Array(C + 1); m[i][0] = i; }
+    for (let j = 0; j <= C; j++) m[0][j] = j;
+    for (let i = 1; i <= R; i++) for (let j = 1; j <= C; j++)
+      m[i][j] = Math.min(m[i - 1][j] + 1, m[i][j - 1] + 1, m[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    return m[R][C];
+  }
+  function fuzzyKw(token) {
+    const t = up(token).replace(/[^A-Z]/g, '');
+    if (t.length < 4) return null;
+    let best = null;
+    for (const k of KW_NAMES) {
+      const maxd = k.length >= 7 ? 2 : 1;
+      const pieces = [t];
+      if (t.length > k.length) for (let i = 0; i <= t.length - k.length; i++) pieces.push(t.slice(i, i + k.length));
+      if (t.length > 5 && t.length < k.length + 3) pieces.push(t);
+      for (const c of pieces) {
+        if (Math.abs(c.length - k.length) > maxd) continue;
+        const d = lev(c, k);
+        if (d <= maxd && (!best || d < best.d || (d === best.d && k.length > best.k.length))) best = { k, d };
+      }
+    }
+    return best ? best.k : null;
+  }
   function findSupplier(lines) {
     let best = null;
     const segs = [];
-    lines.slice(0, 14).forEach((raw, i) => raw.replace(/[|_*#~=\[\]{}<>«»]+/g, ' ').split(/\s{3,}/).forEach(seg => segs.push([seg, i])));
+    lines.slice(0, 16).forEach((raw, i) => raw.replace(/[|_*#~=\[\]{}<>«»]+/g, ' ').split(/\s{3,}/).forEach(seg => segs.push([seg, i])));
     segs.forEach(([seg, i]) => {
       let t = seg.replace(/\s+/g, ' ').trim().replace(/\s+(FACTURA|TICKET|ALBAR[AÁ]N)\b.*$/i, '');
       // quita basura inicial del OCR ("Lo, CTRA…" -> "CTRA…", "I VIVEROS X" -> "VIVEROS X")
       for (let k = 0; k < 2; k++) t = t.replace(/^[^A-Za-zÁÉÍÓÚÑ0-9]*[A-Za-z]{1,2}[,.;:]?\s+(?=\S)/, m => /^(S\.?L|S\.?A|C\.?B)\b/i.test(m) ? m : '');
       t = t.replace(/^[^A-Za-zÁÉÍÓÚÑ0-9]+/, '');
       if (t.length < 4) return;
+      if (UI_LINE.test(up(seg)) || UI_LINE.test(up(t))) return;
+      if (/^(NUEVA|LEIDO|FECHA|TIENDA|PROVEEDOR|ESCANEAR|GUARDAR|CANCELAR|ACEPTAR|GALERIA|CAMARA)$/.test(up(t))) return;
+      const words = t.split(' ');
+      if (words.length >= 6 && t !== t.toUpperCase() && /\b(EL|LA|LOS|LAS|DE|DEL|Y|EN|PARA|QUE|CON|UN|UNA|SUELE|PUEDES|TIENES)\b/i.test(t)) return;
+      // corrige "VEROS"/"VIUERNS" → "VIVEROS"
+      t = words.map(w => fuzzyKw(w) || w).join(' ').replace(/\s+/g, ' ').trim();
       const U = up(t);
       if (ADDR.test(U)) return;
       if (/\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}/.test(t)) return;
@@ -143,6 +211,24 @@ const InvoiceParse = (() => {
       if (SUP_KW.test(U)) score += 6;
       if (!best || score > best.score) best = { text: t.replace(/[^A-Za-z0-9.ÁÉÍÓÚÑáéíóúñ)]+$/g, ''), score };
     });
+    // "VIUERNS" / "VEROS" + un nombre propio que se repite en la cabecera → VIVEROS ISORA
+    const head = lines.slice(0, 16).join(' ');
+    const viveroish = /\b(V[IÍL1]V?E?R[O0]S|V[IÍL1]U+[EER]+N?S|VEROS|VIUEROS)\b/i.test(head) || (best && /VIVERO/i.test(best.text));
+    if (viveroish) {
+      const skipW = /^(DE|DEL|LA|EL|LOS|LAS|GUIA|GUÍA|QUIA|CTRA|CARRETERA|CALLE|AVDA|NIF|TEL|TELF|TINET|TINUET|TIQUET|TIQUE|TICKET|VOVF|ISLAS|CANARIAS|TIENDA|CLIENTE|CONTADO|DESCRIPCION|ATENDIDO|IMPORTE|PRECIO|FACTURA|ORIGINAL|TRANSFERENCIA|BANCO|CUENTA|PAGINA|PLATANERA|PLATANEDA|PARCHITA|PAPAYA)$/i;
+      const counts = new Map();
+      lines.slice(0, 16).forEach(line => {
+        if (/\b(CTRA|CARRETERA|C\/|CALLE|AVDA|TEL|TELF|TELEFONO|NIF|CIF)\b/i.test(line)) return; // dirección / teléfono
+        line.replace(/[|_*#~=\[\]{}<>«».,;:]+/g, ' ').split(/\s+/).forEach(w => {
+          if (w.length >= 4 && !skipW.test(w) && !/\d/.test(w) && !/VIVERO|VEROS|VIUER|EROS/i.test(w) && /^[A-Za-zÁÉÍÓÚÑáéíóúñ]+$/.test(w))
+            counts.set(w.toUpperCase(), (counts.get(w.toUpperCase()) || 0) + 1);
+        });
+      });
+      const place = [...counts.entries()].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0];
+      const name = 'VIVEROS' + (place ? ' ' + place[0] : '');
+      // no pises un proveedor que el OCR ya leyó bien (p. ej. «VIVEROS TAORO, S.L.»)
+      if (!best || !/VIVERO/i.test(best.text)) best = { text: name, score: 24 };
+    }
     return best ? best.text.replace(/\s+(FACTURA|TICKET|ALBAR[AÁ]N|FRA\.?)(\s.*)?$/i, '').slice(0, 60) : '';
   }
 

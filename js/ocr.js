@@ -37,29 +37,83 @@ const OCR = (() => {
     g.putImageData(im, 0, 0); return c;
   }
 
-  // 1) Localiza el papel (mayor mancha clara) frente a un fondo oscuro y devuelve su rectángulo; null si no se distingue
+  // 1) Localiza el papel del ticket. Además de la mayor mancha clara (foto sobre fondo oscuro),
+  //    puntúa candidatos: papel blanco frente a un fondo crema (captura de la app) y papel dentro de un marco negro.
   function findPaper(bmp) {
     const W = bmp.width, H = bmp.height, k = 360 / Math.max(W, H), sw = Math.max(8, Math.round(W * k)), sh = Math.max(8, Math.round(H * k));
     const c = mkCanvas(sw, sh); c.getContext('2d').drawImage(bmp, 0, 0, sw, sh);
     const gr = grayOf(c), hist = new Uint32Array(256); gr.forEach(v => hist[v]++);
     const thr = otsu(hist, gr.length);
-    const mask = new Uint8Array(gr.length); let bright = 0; for (let i = 0; i < gr.length; i++) if (gr[i] > thr) { mask[i] = 1; bright++; }
-    const frac = bright / gr.length; if (frac > 0.9 || frac < 0.05) return null;
-    const lab = new Int32Array(gr.length); let bestId = 0, bestN = 0, id = 0, bb = null; const stack = new Int32Array(gr.length);
-    for (let s = 0; s < gr.length; s++) {
-      if (!mask[s] || lab[s]) continue; id++; let sp = 0, cnt = 0, x0 = sw, x1 = 0, y0 = sh, y1 = 0; stack[sp++] = s; lab[s] = id;
-      while (sp) {
-        const p = stack[--sp], x = p % sw, y = (p / sw) | 0; cnt++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-        if (x > 0 && mask[p - 1] && !lab[p - 1]) { lab[p - 1] = id; stack[sp++] = p - 1; }
-        if (x < sw - 1 && mask[p + 1] && !lab[p + 1]) { lab[p + 1] = id; stack[sp++] = p + 1; }
-        if (y > 0 && mask[p - sw] && !lab[p - sw]) { lab[p - sw] = id; stack[sp++] = p - sw; }
-        if (y < sh - 1 && mask[p + sw] && !lab[p + sw]) { lab[p + sw] = id; stack[sp++] = p + sw; }
+
+    function components(mask, minCnt) {
+      const lab = new Int32Array(mask.length), stack = new Int32Array(mask.length), out = [];
+      for (let s = 0, id = 0; s < mask.length; s++) {
+        if (!mask[s] || lab[s]) continue;
+        id++; let sp = 0, cnt = 0, x0 = sw, x1 = 0, y0 = sh, y1 = 0;
+        stack[sp++] = s; lab[s] = id;
+        while (sp) {
+          const p = stack[--sp], x = p % sw, y = (p / sw) | 0; cnt++;
+          if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+          if (x > 0 && mask[p - 1] && !lab[p - 1]) { lab[p - 1] = id; stack[sp++] = p - 1; }
+          if (x < sw - 1 && mask[p + 1] && !lab[p + 1]) { lab[p + 1] = id; stack[sp++] = p + 1; }
+          if (y > 0 && mask[p - sw] && !lab[p - sw]) { lab[p - sw] = id; stack[sp++] = p - sw; }
+          if (y < sh - 1 && mask[p + sw] && !lab[p + sw]) { lab[p + sw] = id; stack[sp++] = p + sw; }
+        }
+        if (cnt >= (minCnt || 80)) out.push({ cnt, x0, x1, y0, y1 });
       }
-      if (cnt > bestN) { bestN = cnt; bestId = id; bb = { x0, x1, y0, y1 }; }
+      return out;
     }
-    if (!bb) return null;
-    const area = (bb.x1 - bb.x0 + 1) * (bb.y1 - bb.y0 + 1), ratio = area / (sw * sh), fill = bestN / area;
-    if (ratio < 0.06 || ratio > 0.96 || fill < 0.45) return null; // no hay un papel claro sobre fondo oscuro
+    function darkFrac(bb) {
+      let dark = 0, bor = 0; const ring = 3, tD = Math.min(thr * 0.7, 80);
+      for (let y = Math.max(0, bb.y0 - ring); y <= Math.min(sh - 1, bb.y1 + ring); y++)
+        for (let x = Math.max(0, bb.x0 - ring); x <= Math.min(sw - 1, bb.x1 + ring); x++) {
+          if (x >= bb.x0 && x <= bb.x1 && y >= bb.y0 && y <= bb.y1) continue;
+          bor++; if (gr[y * sw + x] < tD) dark++;
+        }
+      return bor ? dark / bor : 0;
+    }
+    function score(bb) {
+      const bw = bb.x1 - bb.x0 + 1, bh = bb.y1 - bb.y0 + 1, area = bw * bh;
+      const ratio = area / (sw * sh), fill = bb.cnt / area, ar = bw / bh, dark = darkFrac(bb);
+      if (ratio < 0.04 || ratio > 0.97 || fill < 0.4 || ar > 3.5) return -1;
+      let s = Math.min(1, dark) * 25 + Math.min(1, fill) * 10;
+      if (ar >= 0.28 && ar <= 0.85) s += 18; else if (ar >= 0.2 && ar <= 1.1) s += 8; else if (ar > 1.6) s -= 12;
+      if (ratio >= 0.08 && ratio <= 0.62) s += 16; else if (ratio > 0.8) s -= 20; else if (ratio > 0.7) s -= 8;
+      if (bh >= sh * 0.25 && bw >= sw * 0.12) s += 6;
+      return s;
+    }
+    const cands = [];
+    const addMask = mask => { for (const bb of components(mask, 80)) { const sc = score(bb); if (sc >= 0) cands.push({ ...bb, sc }); } };
+
+    const mOtsu = new Uint8Array(gr.length);
+    let bright = 0; for (let i = 0; i < gr.length; i++) if (gr[i] > thr) { mOtsu[i] = 1; bright++; }
+    const frac = bright / gr.length;
+    if (frac >= 0.05 && frac <= 0.95) addMask(mOtsu);
+
+    // Umbral alto: separa el papel blanco del fondo crema de una captura de pantalla de la app
+    const hi = Math.max(thr + 30, Math.min(250, ((thr + 255) / 2) | 0));
+    if (hi > thr + 15) {
+      const mHi = new Uint8Array(gr.length);
+      for (let i = 0; i < gr.length; i++) if (gr[i] >= hi) mHi[i] = 1;
+      addMask(mHi);
+    }
+
+    // Papel dentro de un marco oscuro (vista previa de la cámara, o foto sobre una mesa oscura)
+    const mDark = new Uint8Array(gr.length), tDark = Math.min(thr * 0.45, 50);
+    for (let i = 0; i < gr.length; i++) if (gr[i] < tDark) mDark[i] = 1;
+    for (const d of components(mDark, 200)) {
+      const area = (d.x1 - d.x0 + 1) * (d.y1 - d.y0 + 1), dfill = d.cnt / area;
+      if (area / (sw * sh) < 0.1 || dfill > 0.88 || dfill < 0.15) continue;
+      const mIn = new Uint8Array(gr.length);
+      for (let y = d.y0; y <= d.y1; y++) for (let x = d.x0; x <= d.x1; x++) if (gr[y * sw + x] > thr) mIn[y * sw + x] = 1;
+      addMask(mIn);
+    }
+
+    if (!cands.length) return null;
+    cands.sort((a, b) => b.sc - a.sc);
+    const bb = cands[0];
+    const area = (bb.x1 - bb.x0 + 1) * (bb.y1 - bb.y0 + 1), ratio = area / (sw * sh), fill = bb.cnt / area;
+    if (bb.sc < 8 || ratio < 0.06 || ratio > 0.96 || fill < 0.45) return null;
     const mx = (bb.x1 - bb.x0) * 0.015 + 1, my = (bb.y1 - bb.y0) * 0.01 + 1;
     const x0 = Math.max(0, bb.x0 + mx), x1 = Math.min(sw, bb.x1 + 1 - mx), y0 = Math.max(0, bb.y0 + my), y1 = Math.min(sh, bb.y1 + 1 - my);
     return { x: x0 / k, y: y0 / k, w: (x1 - x0) / k, h: (y1 - y0) / k };
@@ -148,7 +202,10 @@ const OCR = (() => {
         const { data } = await worker.recognize(img[plan[i][0]]);
         const parsed = InvoiceParse.parse(data.text || ''); const sc = InvoiceParse.score(parsed);
         runs.push({ text: data.text || '', confidence: Math.round(data.confidence || 0), parsed, score: sc, mode: plan[i].join('/') });
-        if (parsed.total != null && parsed.totalConfident && !parsed.conflict && parsed.date && parsed.supplier) break; // lectura completa y fiable
+        // No pares en el primer intento: un TOTAL "seguro" puede llevar una cifra mal leída (127,48 por 127,18).
+        // Solo salimos antes si hay comprobación aritmética, o si TOTAL y EFECTIVO coinciden, y ya tenemos fecha y tienda.
+        const agreed = (parsed.hits || []).filter(h => h.score >= 30).length >= 2 && new Set((parsed.hits || []).map(h => h.value)).size === 1;
+        if (i >= 1 && parsed.total != null && parsed.totalConfident && !parsed.conflict && (parsed.verified || agreed) && parsed.date && parsed.supplier) break;
       }
       runs.sort((a, b) => b.score - a.score || b.confidence - a.confidence);
       const best = runs[0], merged = { ...best.parsed };
@@ -158,6 +215,19 @@ const OCR = (() => {
         if (!merged.supplier && r.parsed.supplier) merged.supplier = r.parsed.supplier;
         if (!merged.category && r.parsed.category) merged.category = r.parsed.category;
       }
+      // Junta las cabeceras de todos los intentos: así "VEROS"/"VIUERNS" + "ISORA" pueden reconstruir el proveedor
+      const headLines = [];
+      runs.forEach(r => (r.text || '').split(/\r?\n/).slice(0, 12).forEach(l => headLines.push(l)));
+      const s2 = InvoiceParse.findSupplier(headLines.filter(l => l.trim()));
+      if (s2) {
+        const better = /VIVERO|FERRETER|COOPERATIVA|GASOLINERA|SUPERMERCADO|JARDINER|AGRICOL/i.test(s2);
+        const cur = merged.supplier || '';
+        if (!cur || (better && !/VIVERO|FERRETER|COOPERATIVA|GASOLINERA|SUPERMERCADO|JARDINER|AGRICOL/i.test(cur)) || (s2.length > cur.length && s2.toUpperCase().includes(cur.toUpperCase())))
+          merged.supplier = s2;
+      }
+      const d2 = InvoiceParse.findDate(runs.map(r => r.text || '').join('\n').split(/\r?\n/).filter(l => l.trim()));
+      if (d2) merged.date = d2; // elige la fecha más coherente entre todos los intentos (p. ej. 2024 frente a 2004)
+      if (!merged.category) merged.category = InvoiceParse.guessCategory(runs.map(r => r.text || '').join('\n'));
       // Votación entre intentos: si las lecturas del total difieren en una cifra (6/0, 1/7…), gana la que más veces aparece
       if (runs.length > 1 && !best.parsed.verified) {
         const tally = new Map(); const verifiedRun = runs.find(r => r.parsed.verified && r.parsed.total != null);

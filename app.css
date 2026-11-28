@@ -192,3 +192,10 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--leaf)}
 .legend.diff{background:#fff3c4}.legend.same{background:var(--card)}
 label.chk{display:flex;align-items:center;gap:10px;font-weight:600;min-height:44px}
 label.chk input{width:24px;height:24px}
+
+/* Relleno de variedad desde texto */
+.fill-box{margin:12px 0;padding:12px;background:#efe9d8;border-radius:14px}
+.fill-box textarea{min-height:96px}
+.fill-warn{margin:8px 0 0;padding:10px;background:#fff3c4;border-radius:10px;font-size:.95rem}
+.fill-warn .btn{margin-top:8px}
+input.just-filled, textarea.just-filled, select.just-filled{background:#e8f6d8 !important;outline:2px solid #6a8f2a;outline-offset:1px}

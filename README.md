@@ -40,3 +40,8 @@ Sube `APP_VERSION` en `js/app.js` y `VERSION` en `sw.js`, haz commit y push a `m
 - Al añadir una planta eliges especie + variedad (texto libre; si no existe, se crea). Plantaciones de **fila/bancal** con nº de plantas y superficie.
 - Las plantas existentes se migran solas al catálogo. Botón para añadir variedades de ejemplo (orientativas, edítalas).
 - Entra en la copia de seguridad (JSON). Base de datos IndexedDB v3.
+
+## v1.3.1
+
+- OCR: más intentos antes de conformarse, recorte del ticket en capturas de la pantalla de la app, mejor fecha y proveedor en tickets difíciles.
+- En el formulario de variedad: pega o escribe una descripción (o dicta con el teclado del teléfono) y pulsa **Rellenar campos**. La app lee el texto en el teléfono (sin servicios de pago) y rellena color, ciclo, épocas, uso, etc. Los campos nuevos se marcan en verde para que los revises. No sustituye datos que ya tenías si no se lo pides.

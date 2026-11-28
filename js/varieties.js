@@ -218,6 +218,180 @@ async function removeVariety(v, quiet) {
   await DB.del('varieties', v.id); S.varieties = S.varieties.filter(x => x.id !== v.id);
   if (!quiet) { closeSheet(); renderCatalog(); toast('Variedad borrada'); }
 }
+const MONTH_FILL = {
+  enero: 'enero', ene: 'enero', febrero: 'febrero', feb: 'febrero', marzo: 'marzo', mar: 'marzo',
+  abril: 'abril', abr: 'abril', mayo: 'mayo', may: 'mayo', junio: 'junio', jun: 'junio',
+  julio: 'julio', jul: 'julio', agosto: 'agosto', ago: 'agosto',
+  septiembre: 'septiembre', setiembre: 'septiembre', sept: 'septiembre', sep: 'septiembre',
+  octubre: 'octubre', oct: 'octubre', noviembre: 'noviembre', nov: 'noviembre',
+  diciembre: 'diciembre', dic: 'diciembre'
+};
+const MONTH_ALT = 'enero|ene\\.?|febrero|feb\\.?|marzo|mar\\.?|abril|abr\\.?|mayo|may\\.?|junio|jun\\.?|julio|jul\\.?|agosto|ago\\.?|septiembre|setiembre|sept?\\.?|octubre|oct\\.?|noviembre|nov\\.?|diciembre|dic\\.?';
+const USO_WORDS = /guisar|fre[ií]r|asar|ensalada|cocer|cocido|pur[eé]|arrugar|arrugadas?|salsa|conserva|fresco|chips|harina|cocinar|caldoso|zumo|jugo|fruta|horno|plancha|crudo|guiso/gi;
+function vlow(s) { return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+function tidy(s) { return String(s || '').replace(/\s+/g, ' ').trim().replace(/^[,;.:\-–—\s]+|[,;.:\-–—\s]+$/g, ''); }
+function monthsIn(s) {
+  const found = []; let m; const re = new RegExp(MONTH_ALT, 'gi');
+  while ((m = re.exec(s))) {
+    const k = vlow(m[0]).replace(/\./g, '');
+    const canon = MONTH_FILL[k] || MONTH_FILL[k.slice(0, 3)];
+    if (canon && !found.includes(canon)) found.push(canon);
+  }
+  if (!found.length) return '';
+  return found.length === 1 ? found[0] : found[0] + '–' + found[found.length - 1];
+}
+function parseTraitText(raw) {
+  const orig = String(raw || '').replace(/\s+/g, ' ').trim();
+  const fields = {}, used = [];
+  if (!orig) return { fields, used };
+  const take = (key, value, matchStr) => {
+    const v = tidy(value); if (!v || fields[key]) return;
+    fields[key] = v; if (matchStr) used.push(matchStr);
+  };
+  let m;
+
+  const cicloPat = /(?:ciclo(?:\s+de)?\s+)?(\d+)\s*(d[ií]as?|semanas?|meses?)/gi;
+  while ((m = cicloPat.exec(orig))) {
+    let n = +m[1]; const u = vlow(m[2]);
+    if (/semana/.test(u)) n *= 7; else if (/mes/.test(u)) n *= 30;
+    if (n > 0 && n < 2000) { take('cicloDias', String(n), m[0]); break; }
+  }
+
+  const range = '((?:' + MONTH_ALT + ')(?:\\s*(?:,|y|e|o|a|al|hasta|–|-|\\/)\\s*(?:' + MONTH_ALT + '))*)';
+  const siembraPat = new RegExp('(?:se\\s+siembra[n]?|siembras?|plantaci[oó]n|se\\s+planta[n]?|epoca(?:\\s+de)?\\s+siembra)(?:\\s+en)?(?:\\s+de)?(?:\\s+entre)?\\s+' + range, 'gi');
+  const cosechaPat = new RegExp('(?:se\\s+cosecha[n]?|cosechas?|epoca(?:\\s+de)?\\s+cosecha|recolecci[oó]n)(?:\\s+en)?(?:\\s+de)?(?:\\s+entre)?\\s+' + range, 'gi');
+  if ((m = siembraPat.exec(orig))) { const mo = monthsIn(m[1]); take('epocaSiembra', mo || m[1], m[0]); }
+  if ((m = cosechaPat.exec(orig))) { const mo = monthsIn(m[1]); take('epocaCosecha', mo || m[1], m[0]); }
+  if (!fields.epocaCosecha && (m = /cosecha(?:[n]?|\s+en)?\s+(?:en\s+)?(invierno|primavera|verano|oto[nñ]o)/i.exec(orig)))
+    take('epocaCosecha', m[1], m[0]);
+  if (!fields.epocaSiembra && (m = /siembra(?:[n]?|\s+en)?\s+(?:en\s+)?(invierno|primavera|verano|oto[nñ]o)/i.exec(orig)))
+    take('epocaSiembra', m[1], m[0]);
+
+  if ((m = /piel(?:\s+de)?(?:\s+color)?(?:\s+es)?(?:\s+de)?\s+([^,.;]+?)(?=\s*(?:,|;|\.|$|\s+y\s+carne|\s+carne\b|\s+pulpa\b|\s+forma\b|\s+ciclo\b))/i.exec(orig))
+    || (m = /color(?:\s+de)?(?:\s+la)?\s+piel(?:\s*:)?\s*([^,.;]+)/i.exec(orig)))
+    take('colorPiel', m[1], m[0]);
+
+  if ((m = /(?:carne|pulpa)(?:\s+o\s+pulpa)?(?:\s+de)?(?:\s+color)?(?:\s+es)?(?:\s+de)?\s+([^,.;]+?)(?=\s*(?:,|;|\.|$|\s+forma\b|\s+ciclo\b|\s+sabor\b|\s+piel\b))/i.exec(orig))
+    || (m = /color(?:\s+de)?(?:\s+la)?\s+(?:carne|pulpa)(?:\s*:)?\s*([^,.;]+)/i.exec(orig)))
+    take('colorCarne', m[1], m[0]);
+
+  if ((m = /forma(?:\s+y\s+tama[nñ]o)?(?:\s+es)?(?:\s+de)?\s+([^,.;]+?)(?=\s*(?:,|;|\.|$|\s+ciclo\b|\s+se\s+siembra|\s+sabor\b|\s+piel\b))/i.exec(orig))
+    || (m = /\b((?:forma\s+)?(?:redonda|ovalada|alargada|irregular|acostillada|aplanada|acorazonada|oblonga|redondo|oval)(?:\s+e?\s*irregular)?)\b/i.exec(orig)))
+    take('forma', m[1].replace(/^forma\s+/i, ''), m[0]);
+
+  if ((m = /(?:ideal\s+para|sirve\s+para|uso(?:\s+en)?(?:\s*:)?)\s+([^,.;]+)/i.exec(orig)))
+    take('uso', m[1], m[0]);
+  else {
+    const usos = []; let u; const re = new RegExp(USO_WORDS.source, 'gi');
+    while ((u = re.exec(orig))) { const w = u[0].toLowerCase(); if (!usos.includes(w)) usos.push(w); }
+    if (usos.length) take('uso', usos.join(', '), usos.join(' '));
+  }
+
+  if ((m = /sabor(?:\s+es)?(?:\s+de)?(?:\s*:)?\s+([^,.;]+)/i.exec(orig)))
+    take('sabor', m[1], m[0]);
+
+  const aPrep = '(?:l|\\s+la|\\s+el|\\s+los|\\s+las)?';
+  if ((m = new RegExp('resistentes?\\s+a' + aPrep + '\\s+([^,.;]+)', 'i').exec(orig))
+    || (m = new RegExp('tolerantes?\\s+a' + aPrep + '\\s+([^,.;]+)', 'i').exec(orig))
+    || (m = new RegExp('sensibles?\\s+a' + aPrep + '\\s+([^,.;]+)', 'i').exec(orig))
+    || (m = /resistencia(?:\s+a)?(?:\s*:)?\s+([^,.;]+)/i.exec(orig)))
+    take('resistencia', (/^resist|^toler|^sensib/i.test(m[0]) ? m[0] : 'resistente a ' + m[1]), m[0]);
+
+  if ((m = /producci[oó]n\s*(?::\s*)?(alta|media|baja|buena|escasa|regular|muy\s+alta)/i.exec(orig))
+    || (m = /(alta|media|baja|buena|escasa)\s+producci[oó]n/i.exec(orig)))
+    take('produccion', /producci/i.test(m[1]) ? m[0] : m[1], m[0]);
+  const kg = /(\d+(?:[.,]\d+)?)\s*kg(?:\s*(?:por|\/)\s*(?:planta|mata|m2|m²|hect[aá]rea|ha))?/i.exec(orig)
+    || /unos?\s+(\d+(?:[.,]\d+)?)\s*kg(?:\s+por\s+planta)?/i.exec(orig);
+  if (kg) {
+    const unit = /planta|mata/i.test(kg[0]) ? ' kg/planta' : /m2|m²/i.test(kg[0]) ? ' kg/m²' : /ha|hect/i.test(kg[0]) ? ' kg/ha' : ' kg';
+    const v = kg[1].replace('.', ',') + unit;
+    if (fields.produccion && !/kg/i.test(fields.produccion)) { fields.produccion += ', ' + v; used.push(kg[0]); }
+    else take('produccion', v, kg[0]);
+  }
+
+  if ((m = /semillas?\s+(?:de|del|de\s+la)\s+([^,.;]+)/i.exec(orig))
+    || (m = /proveedor(?:\s*:)?\s+([^,.;]+)/i.exec(orig))
+    || (m = /origen(?:\s*:)?\s+([^,.;]+)/i.exec(orig))
+    || (m = /viveros?\s+([^,.;]+)/i.exec(orig))
+    || (m = /procedentes?\s+de\s+([^,.;]+)/i.exec(orig))
+    || (m = /comprad[oa]s?\s+(?:en|a|de)\s+([^,.;]+)/i.exec(orig)))
+    take('origen', m[0], m[0]);
+
+  const first = orig.split(/[,.]/)[0].trim();
+  const hasTrait = Object.keys(fields).some(k => k !== 'notes' && k !== 'name');
+  if (hasTrait && first && first.split(/\s+/).length <= 4 && !/piel|carne|pulpa|forma|ciclo|siembra|cosecha|sabor|resistente|producc|semilla|proveedor/i.test(first)) {
+    const name = first.replace(/^(papa|patata|tomate|aguacate|mango|platanera|pl[aá]tano|vid|lechuga|cebolla|pimiento|calabac[ií]n)\s+/i, '');
+    take('name', name || first, first);
+  }
+
+  let rest = orig;
+  used.slice().sort((a, b) => b.length - a.length).forEach(u => { rest = rest.replace(u, ' , '); });
+  rest = rest.replace(/(^|,)\s*(papa|patata|tomate|aguacate|mango)\s*(,|$)/ig, '$1$3')
+    .replace(/[,;]{2,}/g, ',').replace(/\s+/g, ' ').replace(/^[,\s]+|[,\s]+$/g, '').trim();
+  const STOP = /^(el|la|los|las|de|del|un|una|unos|unas|y|e|o|en|para|por|con|se|a|al|su|sus)$/i;
+  const content = rest.split(/\s+/).filter(w => w && !STOP.test(w.replace(/[.,;]/g, '')) && w.replace(/[.,;]/g, '').length >= 3);
+  if (content.length) fields.notes = tidy(rest);
+  return { fields, used };
+}
+
+function traitLabel(k) {
+  if (k === 'name') return 'Nombre de la variedad';
+  if (k === 'notes') return 'Notas';
+  const t = TRAITS.find(x => x.k === k);
+  return t ? t.l : k;
+}
+function applyTraitFill(root, parsed, overwrite) {
+  const map = { name: root.querySelector('#vrName'), notes: root.querySelector('#vrNotes') };
+  TRAITS.forEach(t => { map[t.k] = root.querySelector('#vr_' + t.k); });
+  root.querySelectorAll('.just-filled').forEach(el => el.classList.remove('just-filled'));
+  const filled = [], skipped = [];
+  Object.entries(parsed.fields || {}).forEach(([k, val]) => {
+    const el = map[k]; if (!el) return;
+    const v = k === 'name' ? vcap(val) : String(val);
+    const cur = el.value.trim();
+    if (cur && cur !== v && !overwrite) { skipped.push({ k, el, v, cur }); return; }
+    el.value = v; el.classList.add('just-filled'); filled.push(k);
+  });
+  return { filled, skipped };
+}
+function wireTraitFill(b) {
+  const warn = b.querySelector('#vrFillWarn');
+  const run = async (overwrite) => {
+    const text = b.querySelector('#vrPaste').value;
+    const parsed = parseTraitText(text);
+    if (!Object.keys(parsed.fields).length) return toast('No reconocí rasgos en ese texto. Prueba a mencionar piel, carne, ciclo, siembra, uso…');
+    const r = applyTraitFill(b, parsed, overwrite);
+    const first = b.querySelector('.just-filled'); if (first) first.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (r.skipped.length) {
+      warn.hidden = false;
+      warn.querySelector('#vrFillSkip').textContent = r.skipped.map(s => traitLabel(s.k)).join(', ');
+      warn.querySelector('#vrFillOver').onclick = () => run(true);
+    } else warn.hidden = true;
+    if (r.filled.length) toast('Campos rellenados. Revísalos (van marcados en verde) y guarda.');
+    else if (r.skipped.length) toast('Todos esos campos ya tenían datos. Puedes sustituirlos si quieres.');
+  };
+  b.querySelector('#vrFill').onclick = () => run(false);
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const mic = b.querySelector('#vrMic');
+  if (SR && mic) {
+    mic.hidden = false;
+    let rec = null, listening = false;
+    mic.onclick = () => {
+      if (listening && rec) { try { rec.stop(); } catch (e) {} return; }
+      rec = new SR(); rec.lang = 'es-ES'; rec.interimResults = true; rec.continuous = true;
+      const ta = b.querySelector('#vrPaste'); const base = ta.value.trim();
+      rec.onresult = ev => {
+        let out = ''; for (let i = 0; i < ev.results.length; i++) out += ev.results[i][0].transcript;
+        ta.value = (base ? base + ' ' : '') + out.trim();
+      };
+      rec.onend = () => { listening = false; mic.textContent = '🎤 Dictar'; rec = null; };
+      rec.onerror = () => { listening = false; mic.textContent = '🎤 Dictar'; toast('No pude dictar. Prueba el micrófono del teclado del teléfono.'); };
+      try { rec.start(); listening = true; mic.textContent = '⏹ Terminar dictado'; }
+      catch (e) { toast('El dictado no está disponible. Usa el micrófono del teclado.'); }
+    };
+  }
+}
+
 function varietyForm(v, speciesId) {
   if (!(S.species || []).length) { toast('Primero crea una especie (por ejemplo, Papa)'); return speciesForm(null); }
   const isNew = !v; v = v || { name: '', speciesId: speciesId || S.species[0].id, traits: {}, notes: '' }; const holder = {};
@@ -228,9 +402,20 @@ function varietyForm(v, speciesId) {
     ${TRAITS.map(t => `<label for="vr_${t.k}">${esc(t.l)}</label><input id="vr_${t.k}" type="${t.num ? 'number' : 'text'}" ${t.num ? 'inputmode="numeric" min="0"' : ''} value="${esc(v.traits[t.k] || '')}" placeholder="${esc(t.ph || '')}" autocomplete="off">`).join('')}
     <label for="vrInv">Factura de compra (opcional)</label><select id="vrInv"><option value="">— Ninguna —</option>${invs.map(i => `<option value="${i.id}" ${i.id === v.invoiceId ? 'selected' : ''}>${esc(i.supplier || 'Sin proveedor')} · ${invDateStr(i.date)} · ${fmtEur(i.amount)}</option>`).join('')}</select>
     <label for="vrNotes">Notas</label><textarea id="vrNotes">${esc(v.notes || '')}</textarea>
+    <div class="fill-box">
+      <label for="vrPaste">Pegar o escribir descripción</label>
+      <textarea id="vrPaste" rows="4" placeholder="Ej.: Piel morada oscura, carne amarilla, forma redonda, ciclo de 120 días, se siembra en enero y febrero, se cosecha en mayo, ideal para guisar, sabor dulce, semilla de Agrocan"></textarea>
+      <div class="btn-row">
+        <button type="button" class="btn primary" id="vrFill">✨ Rellenar campos</button>
+        <button type="button" class="btn" id="vrMic" hidden>🎤 Dictar</button>
+      </div>
+      <div id="vrFillWarn" class="fill-warn" hidden>No toqué <b id="vrFillSkip"></b> porque ya tenían datos. <button type="button" class="btn" id="vrFillOver">Sustituirlos</button></div>
+      <p class="hint">Escribe o pega una descripción y pulsa Rellenar. Revisa los campos marcados en verde antes de guardar. También puedes dictar con el micrófono del teclado del teléfono.</p>
+    </div>
     ${photoPickerHTML('vr').replace('<label>Foto</label>', '<label>Foto de referencia</label>')}
     <button class="btn primary block" id="vrSave">💾 Guardar variedad</button>${isNew ? '' : '<button class="btn block" id="vrBack">Volver</button>'}`);
   wirePhotoPicker(b, 'vr', holder, { max: 1600, q: 0.88 });
+  wireTraitFill(b);
   if (!isNew && v.photoId) DB.get('photos', v.photoId).then(ph => { if (ph && !holder.photo) { const im = b.querySelector('#vrPrev'); im.src = URL.createObjectURL(ph.blob); im.hidden = false; } });
   if (!isNew) b.querySelector('#vrBack').onclick = () => showVariety(v.id);
   b.querySelector('#vrSave').onclick = async () => {
