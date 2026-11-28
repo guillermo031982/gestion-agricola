@@ -141,3 +141,20 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--leaf)}
 #view-map .leaflet-bottom{bottom:84px}
 .gps-badge{left:50%;transform:translateX(-50%)}
 .fab{font-size:.98rem;line-height:1.15}
+
+/* Facturas */
+.filters{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+.filters select{min-height:46px;font-size:.98rem}
+.summary .l{color:var(--muted);font-size:.9rem}
+.summary .big-num{font-size:2rem}
+.catrow{margin:8px 0}
+.cr-top{display:flex;justify-content:space-between;gap:8px;font-weight:600}
+.bar{height:10px;background:#e7e1cf;border-radius:6px;overflow:hidden;margin-top:3px}
+.bar i{display:block;height:100%;background:var(--leaf);border-radius:6px}
+.item .amt{font-weight:800;font-size:1.1rem;color:var(--green-d);white-space:nowrap}
+.ocr-status{margin-top:8px;padding:10px 12px;border-radius:10px;background:#eef3e6;font-weight:600}
+.ocr-status.ok{background:#e1f0d2;color:var(--green-d)}
+.ocr-status.warn{background:#fbecc8;color:#6b4a00}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
+.chip{min-height:44px;padding:0 14px;border-radius:22px;border:2px solid var(--leaf);background:#fff;font-weight:700;color:var(--green-d)}
+.tabbar button{font-size:.78rem}

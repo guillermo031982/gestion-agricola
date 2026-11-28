@@ -61,17 +61,37 @@
     </div>
   </section>
 
+  <!-- FACTURAS -->
+  <section id="view-invoices" class="view">
+    <div class="pad">
+      <div class="btn-row" style="margin-top:0">
+        <button id="btnScanInv" class="btn primary">📷 Escanear factura</button>
+        <button id="btnManualInv" class="btn">✍️ Entrada manual</button>
+      </div>
+      <div id="invFilters" class="filters"></div>
+      <div id="invSummary" class="card summary"></div>
+      <div class="btn-row" style="margin-top:0"><button id="btnCsv" class="btn">⬇️ Exportar CSV</button></div>
+      <div id="invList" class="list"></div>
+    </div>
+  </section>
+
   <!-- AJUSTES -->
   <section id="view-settings" class="view">
     <div class="pad">
       <div class="card">
         <h2>Copia de seguridad</h2>
-        <p class="hint">Exporta todo (parcelas, plantas, historial y fotos) a un archivo JSON. Guárdalo en Drive o en el ordenador.</p>
+        <p class="hint">Exporta todo (parcelas, plantas, facturas, historial y fotos) a un archivo JSON. Guárdalo en Drive o en el ordenador.</p>
         <button id="btnExport" class="btn primary block">⬇️ Exportar datos</button>
         <label class="btn block file-btn">⬆️ Importar copia
           <input id="importFile" type="file" accept="application/json,.json" hidden>
         </label>
         <p id="storageInfo" class="hint"></p>
+      </div>
+      <div class="card">
+        <h2>Facturas</h2>
+        <button id="btnCats" class="btn block">🏷️ Gestionar categorías</button>
+        <button id="btnOcrPre" class="btn block">📥 Preparar escáner sin conexión</button>
+        <p class="hint">El escáner de facturas funciona en el propio móvil. La primera vez descarga unos 10 MB; después también funciona sin cobertura.</p>
       </div>
       <div class="card">
         <h2>GPS</h2>
@@ -102,6 +122,7 @@
   <button data-view="map" class="active"><span>🗺️</span>Mapa</button>
   <button data-view="plants"><span>🌳</span>Plantas</button>
   <button data-view="parcels"><span>📐</span>Parcelas</button>
+  <button data-view="invoices"><span>🧾</span>Facturas</button>
   <button data-view="settings"><span>⚙️</span>Ajustes</button>
 </nav>
 
@@ -139,6 +160,9 @@
 <script src="js/moon.js"></script>
 <script src="js/catastro.js"></script>
 <script src="js/photos.js"></script>
+<script src="js/invoice-parse.js"></script>
+<script src="js/ocr.js"></script>
+<script src="js/invoices.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

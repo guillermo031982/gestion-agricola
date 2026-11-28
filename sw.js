@@ -1,9 +1,10 @@
 // Service worker: app disponible sin conexión + caché de teselas del mapa ya vistas
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const APP_CACHE = 'mifinca-app-' + VERSION;
 const TILE_CACHE = 'mifinca-tiles-v1';
 const MAX_TILES = 3000;
-const APP_FILES = ['./', 'index.html', 'app.css', 'manifest.json', 'js/db.js', 'js/geo.js', 'js/moon.js', 'js/catastro.js', 'js/photos.js', 'js/app.js',
+const OCR_CACHE = 'mifinca-ocr-v1'; // núcleo y datos de español del escáner (pesados, no cambian)
+const APP_FILES = ['./', 'index.html', 'app.css', 'manifest.json', 'js/db.js', 'js/geo.js', 'js/moon.js', 'js/catastro.js', 'js/photos.js', 'js/invoice-parse.js', 'js/ocr.js', 'js/invoices.js', 'js/app.js', 'vendor/ocr/tesseract.min.js', 'vendor/ocr/worker.min.js',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/suncalc.js', 'vendor/images/layers.png', 'vendor/images/layers-2x.png',
   'vendor/images/marker-icon.png', 'vendor/images/marker-shadow.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(APP_CACHE).then(c => c.addAll(APP_FILES)).then(() => self.skipWaiting())); });
@@ -26,8 +27,15 @@ self.addEventListener('fetch', e => {
     }));
     return;
   }
+  if (url.includes('/vendor/ocr/') && (url.includes('wasm.js') || url.includes('traineddata'))) {
+    e.respondWith(caches.open(OCR_CACHE).then(async c => {
+      const hit = await c.match(req); if (hit) return hit;
+      const r = await fetch(req); if (r.ok) c.put(req, r.clone()); return r;
+    }));
+    return;
+  }
   if (new URL(url).origin === location.origin) { // red primero para la app, caché si no hay conexión
-    e.respondWith(fetch(req).then(r => { if (r.ok) { const cl = r.clone(); caches.open(APP_CACHE).then(c => c.put(req, cl)); } return r; })
+    e.respondWith(fetch(req, { cache: 'no-cache' }).then(r => { if (r.ok) { const cl = r.clone(); caches.open(APP_CACHE).then(c => c.put(req, cl)); } return r; })
       .catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match('index.html'))));
   }
 });

@@ -1,5 +1,5 @@
 // Mi Finca · Gestión agrícola — lógica principal
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtNum = n => Number(n).toLocaleString('es-ES');
@@ -41,6 +41,7 @@ function showView(v) {
   if (v === 'map' && S.map) setTimeout(() => S.map.invalidateSize(), 50);
   if (v === 'plants') renderPlantList();
   if (v === 'parcels') renderParcelList();
+  if (v === 'invoices') renderInvoices();
   if (v === 'settings') renderStorage();
 }
 async function photoURL(id, thumb = false) {
@@ -68,6 +69,7 @@ const fmtCm = cm => cm >= 100 ? `${(cm / 100).toLocaleString('es-ES', { maximumF
 async function loadAll() {
   S.parcels = await DB.all('parcels');
   S.plants = await DB.all('plants');
+  await loadInvoices();
   S.activeId = await DB.getSetting('activeParcel');
   if (!activeParcel() && S.parcels.length) S.activeId = S.parcels[0].id;
 }
@@ -291,7 +293,7 @@ async function showPlant(id) {
   b.querySelector('#pdDel').onclick = async () => {
     if (!(await confirmBox(`¿Borrar «${esc(pl.name)}» con todo su historial y fotos?`, 'Borrar', true))) return showPlant(pl.id);
     for (const h of pl.history || []) if (h.photoId) await DB.del('photos', h.photoId);
-    await DB.del('plants', pl.id); S.plants = S.plants.filter(x => x.id !== pl.id); renderMap(); renderPlantList(); toast('Planta borrada');
+    await DB.del('plants', pl.id); S.plants = S.plants.filter(x => x.id !== pl.id); await unlinkInvoices({ plantId: pl.id }); renderMap(); renderPlantList(); toast('Planta borrada');
   };
   b.querySelectorAll('[data-ph]').forEach(im => im.onclick = async () => viewFull(im.dataset.ph));
   if (heroUrl) b.querySelector('#heroImg').onclick = () => viewFull(cp.photoId);
@@ -446,6 +448,8 @@ function parcelMenu(id) {
     const n = S.plants.filter(x => x.parcelId === p.id).length;
     if (!(await confirmBox(`¿Borrar la parcela «${esc(p.name)}»${n ? ` y sus ${n} plantas con fotos` : ''}?`, 'Borrar', true))) return;
     for (const pl of S.plants.filter(x => x.parcelId === p.id)) { for (const h of pl.history || []) if (h.photoId) await DB.del('photos', h.photoId); await DB.del('plants', pl.id); }
+    for (const pl of S.plants.filter(x => x.parcelId === p.id)) await unlinkInvoices({ plantId: pl.id });
+    await unlinkInvoices({ parcelId: p.id });
     S.plants = S.plants.filter(x => x.parcelId !== p.id);
     await DB.del('parcels', p.id); S.parcels = S.parcels.filter(x => x.id !== p.id);
     await setActive(S.parcels[0] ? S.parcels[0].id : null); renderParcelList(); toast('Parcela borrada');
@@ -468,7 +472,7 @@ async function exportData() {
   const photos = [];
   for (const ph of await DB.all('photos')) photos.push({ ...ph, blob: await blobToDataURL(ph.blob), thumb: ph.thumb ? await blobToDataURL(ph.thumb) : null });
   const data = { app: 'gestion-agricola', version: APP_VERSION, exportedAt: new Date().toISOString(),
-    parcels: await DB.all('parcels'), plants: await DB.all('plants'), photos, settings: await DB.all('settings') };
+    parcels: await DB.all('parcels'), plants: await DB.all('plants'), invoices: await DB.all('invoices'), photos, settings: await DB.all('settings') };
   const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
   const name = `mi-finca-${new Date().toISOString().slice(0, 10)}.json`;
   const file = new File([blob], name, { type: 'application/json' });
@@ -483,17 +487,24 @@ async function importData(file) {
   let data;
   try { data = JSON.parse(await file.text()); } catch (e) { return toast('El archivo no es una copia válida'); }
   if (data.app !== 'gestion-agricola') return toast('El archivo no es una copia de Mi Finca');
-  const replace = await confirmBox(`Copia del ${fmtDateTime(data.exportedAt)}: ${data.parcels.length} parcelas, ${data.plants.length} plantas, ${data.photos.length} fotos.<br><br>
+  const replace = await confirmBox(`Copia del ${fmtDateTime(data.exportedAt)}: ${data.parcels.length} parcelas, ${data.plants.length} plantas, ${(data.invoices || []).length} facturas, ${data.photos.length} fotos.<br><br>
     <b>Aceptar</b> = sustituir todos los datos actuales. <b>Cancelar</b> = no importar.`, 'Sustituir datos', true);
   if (!replace) return;
   toast('<span class="spinner"></span> Importando…', 0);
-  for (const s of ['parcels', 'plants', 'photos']) await DB.clear(s);
+  for (const s of ['parcels', 'plants', 'photos', 'invoices']) await DB.clear(s);
   for (const p of data.parcels) await DB.put('parcels', p);
   for (const p of data.plants) await DB.put('plants', p);
+  for (const i of data.invoices || []) await DB.put('invoices', i);
   for (const ph of data.photos) await DB.put('photos', { ...ph, blob: await dataURLToBlob(ph.blob), thumb: ph.thumb ? await dataURLToBlob(ph.thumb) : null });
   for (const s of data.settings || []) await DB.put('settings', s);
   S.urls.forEach(u => URL.revokeObjectURL(u)); S.urls.clear();
   await loadAll(); renderAll(true); toast('Datos importados ✔️', 3000);
+}
+async function unlinkInvoices(match) {
+  for (const i of S.invoices || []) {
+    let ch = false; for (const k in match) if (i[k] === match[k]) { i[k] = null; ch = true; }
+    if (ch) await DB.put('invoices', i);
+  }
 }
 async function renderStorage() {
   if (navigator.storage && navigator.storage.estimate) {
@@ -509,6 +520,7 @@ function renderAll(fit) {
   renderMap(fit);
   if ($('view-plants').classList.contains('active')) renderPlantList();
   if ($('view-parcels').classList.contains('active')) renderParcelList();
+  if ($('view-invoices').classList.contains('active')) renderInvoices();
 }
 async function main() {
   $('appVersion').textContent = 'v' + APP_VERSION;
@@ -526,13 +538,26 @@ async function main() {
   $('btnRcSearch').onclick = searchCatastro;
   $('rcInput').onkeydown = e => { if (e.key === 'Enter') searchCatastro(); };
   $('plantSearch').oninput = renderPlantList; $('plantSort').onchange = renderPlantList;
+  $('btnScanInv').onclick = () => invoiceForm(null, { autoPick: 'cam' });
+  $('btnManualInv').onclick = () => invoiceForm(null);
+  $('btnCsv').onclick = exportCSV;
+  $('btnCats').onclick = manageCategories;
+  $('btnOcrPre').onclick = async () => { $('btnOcrPre').disabled = true; try { await OCR.preload(t => toast('<span class="spinner"></span> ' + t, 0)); toast('✔️ Escáner listo para usar sin conexión', 3500); } catch (e) { toast('No se pudo descargar: ' + esc(e.message), 4000); } $('btnOcrPre').disabled = false; };
   $('btnExport').onclick = exportData;
   $('importFile').onchange = e => { const f = e.target.files[0]; if (f) importData(f); e.target.value = ''; };
   $('gpsTarget').onchange = e => DB.setSetting('gpsTarget', Number(e.target.value));
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.installEvt = e; $('btnInstall').hidden = false; });
   $('btnInstall').onclick = async () => { if (!S.installEvt) return; S.installEvt.prompt(); await S.installEvt.userChoice; S.installEvt = null; $('btnInstall').hidden = true; };
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW', e));
+  if ('serviceWorker' in navigator) {
+    const had = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW', e));
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!had) return; // primera instalación: no hace falta recargar
+      const t = $('toast'); toast('🔄 Nueva versión instalada. <b>Toca aquí para actualizar</b>', 0);
+      t.style.cursor = 'pointer'; t.onclick = () => location.reload();
+    });
+  }
   // Parámetro ?rc=... para cargar una referencia directamente
   const rc = new URLSearchParams(location.search).get('rc');
   if (rc) { showView('parcels'); $('rcInput').value = rc; searchCatastro(); }

@@ -13,6 +13,7 @@ PWA (web instalable en Android) para llevar la gestión de una parcela agrícola
 - **Plantas** en la posición GPS actual (o manteniendo pulsado en el mapa): nombre, variedad, fecha/hora de plantación, altura, notas y foto. Distancia y rumbo desde el punto de referencia y aviso si queda fuera del contorno.
 - **Ficha de la planta**: fecha de plantación, **fase lunar** de ese momento (nombre, % iluminada, creciente/menguante, días de luna; calculada sin conexión con SunCalc), edad, tamaño actual, editar, mover, borrar.
 - **Fotos por planta**: cámara del navegador (`getUserMedia`) con alternativa de cámara del sistema (`<input capture>`) y galería. Cada foto se guarda reducida (máx. 1600 px, JPEG) con su fecha y el tamaño de ese momento. La ficha muestra la foto actual, la evolución en fotos y el historial de tamaños.
+- **Facturas y gastos** (pestaña 🧾): foto del ticket/factura (cámara o galería) o entrada manual. OCR en el propio móvil con Tesseract.js (español, alojado en `vendor/ocr/`, funciona sin conexión tras la primera vez) que propone importe total, fecha, tienda y categoría para que lo revises. Categorías ampliables (Material y herramientas, Plantas, Otros…), enlace opcional a una planta, totales por categoría filtrables por año, mes y parcela, ficha con foto completa, editar/borrar y exportación CSV (`;`, coma decimal, para Excel).
 - **Sin conexión**: service worker con la app en caché y teselas del mapa ya vistas.
 - **Copia de seguridad**: exportar/importar JSON con todo, fotos incluidas.
 
@@ -21,7 +22,7 @@ Datos guardados solo en el dispositivo (IndexedDB `gestion-agricola`).
 Referencia de prueba: `38026A00100001` (Polígono 1 Parcela 1, El Ancón, La Orotava · 178.188 m²). También se puede abrir con `?rc=38026A00100001`.
 
 ## Estructura
-Sitio estático sin compilación: `index.html`, `app.css`, `js/` (db, geo, moon, catastro, photos, app), `vendor/` (Leaflet 1.9.4, SunCalc 1.9.0), `sw.js`, `manifest.json`.
+Sitio estático sin compilación: `index.html`, `app.css`, `js/` (db, geo, moon, catastro, photos, app), `vendor/` (Leaflet 1.9.4, SunCalc 1.9.0, Tesseract.js 5.1.1 + datos `spa`), `sw.js`, `manifest.json`.
 Para añadir módulos (riego, tratamientos, cosechas) basta con crear nuevos stores en `js/db.js` subiendo `DB_VERSION`.
 
 ## Publicar una versión nueva
