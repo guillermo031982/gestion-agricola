@@ -169,3 +169,26 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--leaf)}
 .chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
 .chip{min-height:44px;padding:0 14px;border-radius:22px;border:2px solid var(--leaf);background:#fff;font-weight:700;color:var(--green-d)}
 .tabbar button{font-size:.78rem}
+
+/* Variedades */
+.seg{display:flex;gap:6px;margin-bottom:10px;background:#e9e3d2;border-radius:14px;padding:4px}
+.seg button{flex:1;min-height:48px;border:0;border-radius:11px;background:transparent;font-weight:700;color:var(--muted)}
+.seg button.active{background:#fff;color:var(--green);box-shadow:0 1px 4px rgba(0,0,0,.2)}
+.sp-card{padding:10px}
+.sp-head{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;text-align:left;min-height:52px;padding:0}
+.sp-ico{font-size:1.8rem}
+.sp-t{display:flex;flex-direction:column;flex:1;min-width:0}
+.sp-t b{font-size:1.15rem}.sp-t .sub{color:var(--muted);font-size:.9rem}
+.cmp-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:6px -4px}
+.cmp{border-collapse:separate;border-spacing:0;min-width:100%;font-size:.95rem}
+.cmp th,.cmp td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;min-width:120px;background:var(--card)}
+.cmp th:first-child{position:sticky;left:0;min-width:110px;max-width:130px;font-weight:700;background:#efe9d8;z-index:1}
+.cmp thead th{text-align:center;background:#efe9d8}
+.cmp .vh img,.cmp .vh .ph{width:64px;height:64px;border-radius:10px;object-fit:cover;display:block;margin:0 auto 4px;background:#e7e1cf;font-size:1.8rem;line-height:64px}
+.cmp tr.diff td{background:#fff3c4}
+.cmp tr.same td{color:var(--muted)}
+.cmp .nil{color:#b0a98f}
+.legend{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:middle;border:1px solid var(--line)}
+.legend.diff{background:#fff3c4}.legend.same{background:var(--card)}
+label.chk{display:flex;align-items:center;gap:10px;font-weight:600;min-height:44px}
+label.chk input{width:24px;height:24px}

@@ -1,5 +1,5 @@
 // Mi Finca · Gestión agrícola — lógica principal
-const APP_VERSION = '1.2.1';
+const APP_VERSION = '1.3.0';
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtNum = n => Number(n).toLocaleString('es-ES');
@@ -39,7 +39,7 @@ function showView(v) {
   document.querySelectorAll('.view').forEach(e => e.classList.toggle('active', e.id === 'view-' + v));
   document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.view === v));
   if (v === 'map' && S.map) setTimeout(() => S.map.invalidateSize(), 50);
-  if (v === 'plants') renderPlantList();
+  if (v === 'plants') { if (S.seg === 'catalog') renderCatalog(); else renderPlantList(); }
   if (v === 'parcels') renderParcelList();
   if (v === 'invoices') renderInvoices();
   if (v === 'settings') renderStorage();
@@ -70,6 +70,7 @@ async function loadAll() {
   S.parcels = await DB.all('parcels');
   S.plants = await DB.all('plants');
   await loadInvoices();
+  await loadCatalog(); await migratePlants();
   S.activeId = await DB.getSetting('activeParcel');
   if (!activeParcel() && S.parcels.length) S.activeId = S.parcels[0].id;
 }
@@ -103,7 +104,7 @@ function initMap() {
   S.map = map;
 }
 function plantIcon(pl) {
-  return L.divIcon({ className: 'plant-pin', iconSize: [30, 30], iconAnchor: [15, 15], html: `<div class="dot">🌱</div><div class="lbl">${esc(pl.name)}</div>` });
+  return L.divIcon({ className: 'plant-pin', iconSize: [30, 30], iconAnchor: [15, 15], html: `<div class="dot">${plantQty(pl) > 1 ? '🌾' : '🌱'}</div><div class="lbl">${esc(pl.name)}${pl.variety ? ' · ' + esc(pl.variety) : ''}${plantQty(pl) > 1 ? ' ×' + plantQty(pl) : ''}</div>` });
 }
 function renderMap(fit) {
   if (!S.map) return;
@@ -222,10 +223,7 @@ async function startAddPlant(fix) {
   const holder = {};
   const rel = relInfo(fix);
   const b = openSheet('Nueva planta', `
-    <label for="npName">Nombre de la planta *</label>
-    <input id="npName" type="text" list="frutales" placeholder="Ej.: Aguacate" autocomplete="off">
-    <datalist id="frutales">${FRUTALES.map(f => `<option value="${esc(f)}">`).join('')}</datalist>
-    <label for="npVar">Variedad (opcional)</label><input id="npVar" type="text" placeholder="Ej.: Hass">
+    ${plantTaxHTML('np')}
     <label for="npDate">Fecha y hora de plantación</label><input id="npDate" type="datetime-local" value="${toLocalInput(new Date())}">
     <div id="npMoon"></div>
     <label for="npSize">Tamaño (altura en cm)</label><input id="npSize" type="number" inputmode="decimal" min="0" step="1" placeholder="Ej.: 80">
@@ -236,19 +234,21 @@ async function startAddPlant(fix) {
   const moonUpd = () => { const m = Moon.info(fromLocalInput(b.querySelector('#npDate').value)); b.querySelector('#npMoon').innerHTML = moonHTML(m); };
   b.querySelector('#npDate').oninput = moonUpd; moonUpd();
   wirePhotoPicker(b, 'np', holder, { max: 2000, q: 0.9 });
+  wirePlantTax(b, 'np');
   b.querySelector('#npSave').onclick = async () => {
-    const name = b.querySelector('#npName').value.trim();
-    if (!name) { b.querySelector('#npName').focus(); return toast('Escribe el nombre de la planta'); }
+    const tax = readPlantTax(b, 'np'), name = tax.name;
+    if (!name) { b.querySelector('#npName').focus(); return toast('Escribe la especie o el nombre de la planta'); }
     const plantedAt = fromLocalInput(b.querySelector('#npDate').value);
     const sizeV = b.querySelector('#npSize').value; const heightCm = sizeV === '' ? null : Number(sizeV);
-    const pl = { id: uid(), parcelId: S.activeId, name, variety: b.querySelector('#npVar').value.trim(), lat: fix.lat, lng: fix.lng, acc: fix.acc,
+    const pl = { id: uid(), parcelId: S.activeId, name, variety: tax.variety, lat: fix.lat, lng: fix.lng, acc: fix.acc,
       plantedAt, notes: b.querySelector('#npNotes').value.trim(), createdAt: new Date().toISOString(), history: [] };
     b.querySelector('#npSave').disabled = true;
+    applyTax(pl, tax, await resolveTax(tax.name, tax.variety, tax.type));
     let photoId = null;
     if (holder.photo) photoId = await savePhoto(pl.id, holder.photo, plantedAt, heightCm);
     if (heightCm != null || photoId) pl.history.push({ id: uid(), date: plantedAt, heightCm, photoId, note: 'Plantación' });
     await DB.put('plants', pl); S.plants.push(pl);
-    closeSheet(); renderMap(); toast(`🌱 «${esc(name)}» guardada`);
+    closeSheet(); renderMap(); toast(`🌱 «${esc(pl.name)}${pl.variety ? ' · ' + esc(pl.variety) : ''}» guardada`);
   };
 }
 function moonHTML(m) {
@@ -265,7 +265,7 @@ async function showPlant(id) {
   const heroUrl = cp ? await photoURL(cp.photoId) : null;
   const thumbs = {}; for (const h of hist) if (h.photoId) thumbs[h.id] = await photoURL(h.photoId, true);
   const photosAsc = sortedHistory(pl).filter(h => h.photoId);
-  const b = openSheet(pl.name + (pl.variety ? ` · ${pl.variety}` : ''), `
+  const b = openSheet(pl.name + (pl.variety ? ` · ${pl.variety}` : '') + (plantQty(pl) > 1 ? ` ×${plantQty(pl)}` : ''), `
     ${heroUrl ? `<img class="hero" id="heroImg" src="${heroUrl}" alt="Foto actual">
       <p class="hint" style="text-align:center;margin-top:4px">Foto del ${fmtDate(cp.date)}${cp.heightCm != null ? ` · ${fmtCm(cp.heightCm)}` : ''}</p>`
       : `<div class="hero-empty"><span>🌱</span>Sin fotos todavía</div>`}
@@ -274,7 +274,9 @@ async function showPlant(id) {
       <div class="stat"><div class="l">Edad</div><div class="v">${ageText(pl.plantedAt)}</div></div>
       <div class="stat"><div class="l">Tamaño actual</div><div class="v">${cs ? fmtCm(cs.heightCm) : '—'}</div>${cs ? `<div class="l">medido ${fmtDate(cs.date)}</div>` : ''}</div>
       <div class="stat"><div class="l">Desde la referencia</div><div class="v" style="font-size:1rem">${rel || '—'}</div></div>
+      ${plantQtyStat(pl)}
     </div>
+    ${plantVarBlock(pl)}
     <div class="l hint" style="margin-bottom:-4px">Luna el día de plantación</div>
     ${moonHTML(m)}
     ${pl.notes ? `<p><b>Notas:</b> ${esc(pl.notes)}</p>` : ''}
@@ -292,6 +294,7 @@ async function showPlant(id) {
       <button class="btn danger" id="pdDel">🗑️ Borrar</button>
     </div>`);
   b.querySelector('#pdAdd').onclick = () => addEntry(pl);
+  const pv = b.querySelector('#pdVar'); if (pv) pv.onclick = () => { showView('plants'); setSeg('catalog'); showVariety(pl.varietyId); };
   b.querySelector('#pdEdit').onclick = () => editPlant(pl);
   b.querySelector('#pdMap').onclick = () => { closeSheet(); showView('map'); S.map.setView([pl.lat, pl.lng], 20); };
   b.querySelector('#pdDel').onclick = async () => {
@@ -337,14 +340,13 @@ function addEntry(pl) {
 }
 function editPlant(pl) {
   const b = openSheet('Editar · ' + pl.name, `
-    <label for="epName">Nombre</label><input id="epName" type="text" list="frutales2" value="${esc(pl.name)}">
-    <datalist id="frutales2">${FRUTALES.map(f => `<option value="${esc(f)}">`).join('')}</datalist>
-    <label for="epVar">Variedad</label><input id="epVar" type="text" value="${esc(pl.variety || '')}">
+    ${plantTaxHTML('ep', pl)}
     <label for="epDate">Fecha y hora de plantación</label><input id="epDate" type="datetime-local" value="${toLocalInput(pl.plantedAt)}">
     <label for="epNotes">Notas</label><textarea id="epNotes">${esc(pl.notes || '')}</textarea>
     <button class="btn block" id="epMove">📍 Mover a mi posición GPS actual</button>
     <button class="btn primary block" id="epSave">💾 Guardar cambios</button>
     <button class="btn block" id="epBack">Volver</button>`);
+  wirePlantTax(b, 'ep');
   let newPos = null;
   b.querySelector('#epBack').onclick = () => showPlant(pl.id);
   b.querySelector('#epMove').onclick = async () => {
@@ -352,8 +354,8 @@ function editPlant(pl) {
     catch (e) { toast(esc(e.message), 4000); }
   };
   b.querySelector('#epSave').onclick = async () => {
-    const name = b.querySelector('#epName').value.trim(); if (!name) return toast('El nombre no puede estar vacío');
-    pl.name = name; pl.variety = b.querySelector('#epVar').value.trim(); pl.plantedAt = fromLocalInput(b.querySelector('#epDate').value);
+    const tax = readPlantTax(b, 'ep'); if (!tax.name) return toast('El nombre no puede estar vacío');
+    applyTax(pl, tax, await resolveTax(tax.name, tax.variety, tax.type)); pl.plantedAt = fromLocalInput(b.querySelector('#epDate').value);
     pl.notes = b.querySelector('#epNotes').value.trim();
     if (newPos) { pl.lat = newPos.lat; pl.lng = newPos.lng; pl.acc = newPos.acc; }
     pl.updatedAt = new Date().toISOString(); await DB.put('plants', pl); renderMap(); showPlant(pl.id); toast('Cambios guardados');
@@ -361,7 +363,7 @@ function editPlant(pl) {
 }
 async function renderPlantList() {
   const q = $('plantSearch').value.trim().toLowerCase(), sort = $('plantSort').value;
-  let list = parcelPlants().filter(p => !q || (p.name + ' ' + (p.variety || '') + ' ' + (p.notes || '')).toLowerCase().includes(q));
+  let list = parcelPlants().filter(p => !q || (p.name + ' ' + (p.variety || '') + ' ' + (p.notes || '')).toLowerCase().includes(q) || vnorm(p.name + ' ' + (p.variety || '')).includes(vnorm(q)));
   list.sort(sort === 'name' ? (a, b) => a.name.localeCompare(b.name, 'es') : sort === 'old' ? (a, b) => new Date(a.plantedAt) - new Date(b.plantedAt) : (a, b) => new Date(b.plantedAt) - new Date(a.plantedAt));
   const el = $('plantList');
   if (!activeParcel()) { el.innerHTML = '<div class="empty">Primero añade una parcela o pulsa «Añadir planta aquí» en el mapa.</div>'; return; }
@@ -373,7 +375,7 @@ async function renderPlantList() {
     rows.push(`<button class="item" data-id="${p.id}">${u ? `<img class="thumb" src="${u}" alt="">` : '<div class="thumb">🌱</div>'}
       <div class="meta"><div class="title">${esc(p.name)}${p.variety ? ` <span class="sub">· ${esc(p.variety)}</span>` : ''}</div>
       <div class="sub">${fmtDate(p.plantedAt)} · ${m.icon} ${ageText(p.plantedAt)}</div>
-      ${cs ? `<span class="badge">${fmtCm(cs.heightCm)}</span>` : ''}</div></button>`);
+      ${cs ? `<span class="badge">${fmtCm(cs.heightCm)}</span> ` : ''}${plantQty(p) > 1 ? `<span class="badge">×${plantQty(p)}${p.areaM2 ? ' · ' + fmtNum(p.areaM2) + ' m²' : ''}</span>` : ''}</div></button>`);
   }
   el.innerHTML = `<p class="hint">${list.length} planta${list.length === 1 ? '' : 's'}</p>` + rows.join('');
   el.querySelectorAll('.item').forEach(b => b.onclick = () => showPlant(b.dataset.id));
@@ -476,7 +478,7 @@ async function exportData() {
   const photos = [];
   for (const ph of await DB.all('photos')) photos.push({ ...ph, blob: await blobToDataURL(ph.blob), thumb: ph.thumb ? await blobToDataURL(ph.thumb) : null });
   const data = { app: 'gestion-agricola', version: APP_VERSION, exportedAt: new Date().toISOString(),
-    parcels: await DB.all('parcels'), plants: await DB.all('plants'), invoices: await DB.all('invoices'), photos, settings: await DB.all('settings') };
+    parcels: await DB.all('parcels'), plants: await DB.all('plants'), invoices: await DB.all('invoices'), species: await DB.all('species'), varieties: await DB.all('varieties'), photos, settings: await DB.all('settings') };
   const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
   const name = `mi-finca-${new Date().toISOString().slice(0, 10)}.json`;
   const file = new File([blob], name, { type: 'application/json' });
@@ -491,14 +493,16 @@ async function importData(file) {
   let data;
   try { data = JSON.parse(await file.text()); } catch (e) { return toast('El archivo no es una copia válida'); }
   if (data.app !== 'gestion-agricola') return toast('El archivo no es una copia de Mi Finca');
-  const replace = await confirmBox(`Copia del ${fmtDateTime(data.exportedAt)}: ${data.parcels.length} parcelas, ${data.plants.length} plantas, ${(data.invoices || []).length} facturas, ${data.photos.length} fotos.<br><br>
+  const replace = await confirmBox(`Copia del ${fmtDateTime(data.exportedAt)}: ${data.parcels.length} parcelas, ${data.plants.length} plantas, ${(data.invoices || []).length} facturas, ${(data.varieties || []).length} variedades, ${data.photos.length} fotos.<br><br>
     <b>Aceptar</b> = sustituir todos los datos actuales. <b>Cancelar</b> = no importar.`, 'Sustituir datos', true);
   if (!replace) return;
   toast('<span class="spinner"></span> Importando…', 0);
-  for (const s of ['parcels', 'plants', 'photos', 'invoices']) await DB.clear(s);
+  for (const s of ['parcels', 'plants', 'photos', 'invoices', 'species', 'varieties']) await DB.clear(s);
   for (const p of data.parcels) await DB.put('parcels', p);
   for (const p of data.plants) await DB.put('plants', p);
   for (const i of data.invoices || []) await DB.put('invoices', i);
+  for (const s of data.species || []) await DB.put('species', s);
+  for (const v of data.varieties || []) await DB.put('varieties', v);
   for (const ph of data.photos) await DB.put('photos', { ...ph, blob: await dataURLToBlob(ph.blob), thumb: ph.thumb ? await dataURLToBlob(ph.thumb) : null });
   for (const s of data.settings || []) await DB.put('settings', s);
   S.urls.forEach(u => URL.revokeObjectURL(u)); S.urls.clear();
@@ -542,6 +546,7 @@ async function main() {
   $('btnRcSearch').onclick = searchCatastro;
   $('rcInput').onkeydown = e => { if (e.key === 'Enter') searchCatastro(); };
   $('plantSearch').oninput = renderPlantList; $('plantSort').onchange = renderPlantList;
+  $('segPlants').onclick = () => setSeg('plants'); $('segCatalog').onclick = () => setSeg('catalog');
   $('btnScanInv').onclick = () => invoiceForm(null, { autoPick: 'phone' });
   $('btnManualInv').onclick = () => invoiceForm(null);
   $('btnCsv').onclick = exportCSV;

@@ -1,10 +1,10 @@
 // Service worker: app disponible sin conexión + caché de teselas del mapa ya vistas
-const VERSION = '1.2.1';
+const VERSION = '1.3.0';
 const APP_CACHE = 'mifinca-app-' + VERSION;
 const TILE_CACHE = 'mifinca-tiles-v1';
 const MAX_TILES = 3000;
 const OCR_CACHE = 'mifinca-ocr-v1'; // núcleo y datos de español del escáner (pesados, no cambian)
-const APP_FILES = ['./', 'index.html', 'app.css', 'manifest.json', 'js/db.js', 'js/geo.js', 'js/moon.js', 'js/catastro.js', 'js/photos.js', 'js/invoice-parse.js', 'js/ocr.js', 'js/invoices.js', 'js/app.js', 'vendor/ocr/tesseract.min.js', 'vendor/ocr/worker.min.js',
+const APP_FILES = ['./', 'index.html', 'app.css', 'manifest.json', 'js/db.js', 'js/geo.js', 'js/moon.js', 'js/catastro.js', 'js/photos.js', 'js/invoice-parse.js', 'js/ocr.js', 'js/invoices.js', 'js/varieties.js', 'js/app.js', 'vendor/ocr/tesseract.min.js', 'vendor/ocr/worker.min.js',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/suncalc.js', 'vendor/images/layers.png', 'vendor/images/layers-2x.png',
   'vendor/images/marker-icon.png', 'vendor/images/marker-shadow.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(APP_CACHE).then(c => c.addAll(APP_FILES)).then(() => self.skipWaiting())); });

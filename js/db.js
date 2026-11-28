@@ -1,6 +1,6 @@
 // Almacenamiento local (IndexedDB). Extensible: añadir nuevos stores (riegos, tratamientos, cosechas) subiendo DB_VERSION.
 const DB_NAME = 'gestion-agricola';
-const DB_VERSION = 2; // v2: facturas
+const DB_VERSION = 3; // v2: facturas, v3: especies y variedades
 const DB = (() => {
   let dbp = null;
   function open() {
@@ -22,6 +22,11 @@ const DB = (() => {
           const s = db.createObjectStore('invoices', { keyPath: 'id' });
           s.createIndex('parcelId', 'parcelId');
         }
+        if (!db.objectStoreNames.contains('species')) db.createObjectStore('species', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('varieties')) {
+          const s = db.createObjectStore('varieties', { keyPath: 'id' });
+          s.createIndex('speciesId', 'speciesId');
+        }
         if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
       };
       req.onsuccess = () => resolve(req.result);
@@ -32,7 +37,7 @@ const DB = (() => {
   function p(req) { return new Promise((res, rej) => { req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error); }); }
   async function tx(store, mode = 'readonly') { const db = await open(); return db.transaction(store, mode).objectStore(store); }
   return {
-    STORES: ['parcels', 'plants', 'photos', 'invoices', 'settings'],
+    STORES: ['parcels', 'plants', 'photos', 'invoices', 'species', 'varieties', 'settings'],
     async get(store, key) { return p((await tx(store)).get(key)); },
     async all(store) { return p((await tx(store)).getAll()); },
     async put(store, val) { return p((await tx(store, 'readwrite')).put(val)); },

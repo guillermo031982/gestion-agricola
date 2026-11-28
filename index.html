@@ -33,15 +33,19 @@
   <!-- PLANTAS -->
   <section id="view-plants" class="view">
     <div class="pad">
-      <div class="row">
-        <input id="plantSearch" type="search" placeholder="Buscar planta…" autocomplete="off">
-        <select id="plantSort" aria-label="Ordenar">
-          <option value="recent">Más recientes</option>
-          <option value="name">Nombre</option>
-          <option value="old">Más antiguas</option>
-        </select>
+      <div class="seg"><button id="segPlants" class="active">🌳 Plantas</button><button id="segCatalog">🌿 Variedades</button></div>
+      <div id="plantsPanel">
+        <div class="row">
+          <input id="plantSearch" type="search" placeholder="Buscar planta…" autocomplete="off">
+          <select id="plantSort" aria-label="Ordenar">
+            <option value="recent">Más recientes</option>
+            <option value="name">Nombre</option>
+            <option value="old">Más antiguas</option>
+          </select>
+        </div>
+        <div id="plantList" class="list"></div>
       </div>
-      <div id="plantList" class="list"></div>
+      <div id="catalogPanel" hidden></div>
     </div>
   </section>
 
@@ -80,7 +84,7 @@
     <div class="pad">
       <div class="card">
         <h2>Copia de seguridad</h2>
-        <p class="hint">Exporta todo (parcelas, plantas, facturas, historial y fotos) a un archivo JSON. Guárdalo en Drive o en el ordenador.</p>
+        <p class="hint">Exporta todo (parcelas, plantas, variedades, facturas, historial y fotos) a un archivo JSON. Guárdalo en Drive o en el ordenador.</p>
         <button id="btnExport" class="btn primary block">⬇️ Exportar datos</button>
         <label class="btn block file-btn">⬆️ Importar copia
           <input id="importFile" type="file" accept="application/json,.json" hidden>
@@ -178,6 +182,7 @@
 <script src="js/invoice-parse.js"></script>
 <script src="js/ocr.js"></script>
 <script src="js/invoices.js"></script>
+<script src="js/varieties.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

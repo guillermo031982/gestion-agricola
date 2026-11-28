@@ -30,3 +30,13 @@ Sube `APP_VERSION` en `js/app.js` y `VERSION` en `sw.js`, haz commit y push a `m
 
 ## Desarrollo local
 `python3 -m http.server 8000` y abre http://localhost:8000 (la cámara y el GPS exigen HTTPS o localhost).
+
+
+## Variedades (v1.3.0)
+
+- Pestaña **Plantas → 🌿 Variedades**: catálogo de especies (frutal, hortaliza/verdura, ornamental, aromática) con varias variedades cada una.
+- Rasgos por variedad: color de piel/carne, forma, ciclo (días hasta cosecha), época de siembra y cosecha, uso, resistencia a plagas, producción, sabor, origen/proveedor (con factura enlazada), notas y foto de referencia.
+- **Comparar** variedades de una misma especie lado a lado, con las diferencias resaltadas.
+- Al añadir una planta eliges especie + variedad (texto libre; si no existe, se crea). Plantaciones de **fila/bancal** con nº de plantas y superficie.
+- Las plantas existentes se migran solas al catálogo. Botón para añadir variedades de ejemplo (orientativas, edítalas).
+- Entra en la copia de seguridad (JSON). Base de datos IndexedDB v3.
