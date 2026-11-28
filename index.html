@@ -140,12 +140,27 @@
 
 <!-- Cámara -->
 <div id="camera" class="camera" hidden>
-  <video id="camVideo" playsinline autoplay muted></video>
+  <div id="camStage" class="cam-stage">
+    <video id="camVideo" playsinline autoplay muted></video>
+    <div id="camFocus" class="cam-focus" hidden></div>
+    <p id="camHint" class="cam-hint"></p>
+    <div id="camSoft" class="cam-soft" hidden>
+      <img id="camSoftImg" alt="Vista previa">
+      <p>La foto no se ve nítida. Toca para enfocar, acércate un poco, usa la linterna o la cámara del teléfono.</p>
+      <div class="btn-row">
+        <button id="camRetry" class="btn">↻ Repetir</button>
+        <button id="camUse" class="btn primary">Usar esta foto</button>
+      </div>
+    </div>
+  </div>
   <div class="cam-bar">
     <button id="camCancel" class="btn">Cancelar</button>
+    <button id="camTorch" class="btn" hidden aria-label="Linterna" aria-pressed="false">🔦</button>
     <button id="camShoot" class="shutter" aria-label="Hacer foto"></button>
     <button id="camFlip" class="btn">🔄</button>
   </div>
+  <button id="camNative" class="btn cam-native">📷 Usar la cámara del teléfono (más nítida)</button>
+</div>
 </div>
 
 <div id="toast" class="toast" hidden></div>

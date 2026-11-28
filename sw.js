@@ -1,5 +1,5 @@
 // Service worker: app disponible sin conexión + caché de teselas del mapa ya vistas
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const APP_CACHE = 'mifinca-app-' + VERSION;
 const TILE_CACHE = 'mifinca-tiles-v1';
 const MAX_TILES = 3000;

@@ -112,11 +112,22 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--leaf)}
 .preview{width:100%;max-height:40vh;object-fit:contain;border-radius:12px;background:#000;margin-top:8px}
 
 .camera{position:fixed;inset:0;background:#000;z-index:3000;display:flex;flex-direction:column}
-.camera video{flex:1;width:100%;object-fit:contain;background:#000}
-.cam-bar{display:flex;align-items:center;justify-content:space-around;padding:14px 10px calc(14px + var(--safe-b))}
-.cam-bar .btn{background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.6)}
-.shutter{width:78px;height:78px;border-radius:50%;border:6px solid #fff;background:#e8e8e8}
+.cam-stage{position:relative;flex:1;min-height:0;background:#000}
+.camera video{width:100%;height:100%;object-fit:contain;background:#000}
+.cam-focus{position:absolute;width:72px;height:72px;border:2px solid #ffe566;border-radius:8px;pointer-events:none;margin:-36px 0 0 -36px;opacity:0}
+.cam-focus.pop{animation:focusPop .85s ease}
+@keyframes focusPop{0%{opacity:1;transform:scale(1.25)}70%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1)}}
+.cam-hint{position:absolute;left:12px;right:12px;bottom:14px;margin:0;text-align:center;color:#fff;text-shadow:0 1px 5px #000;font-weight:700;font-size:.95rem;pointer-events:none}
+.cam-bar{display:flex;align-items:center;justify-content:space-around;padding:12px 10px 8px;gap:8px}
+.cam-bar .btn{background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.6);min-height:48px;min-width:48px}
+.cam-bar .btn.on{background:#ffd23f;color:#1c2418;border-color:#ffd23f}
+.shutter{width:78px;height:78px;border-radius:50%;border:6px solid #fff;background:#e8e8e8;flex:0 0 78px}
 .shutter:active{background:#bbb}
+.shutter:disabled{opacity:.5}
+.cam-native{margin:0 12px calc(10px + var(--safe-b));width:auto;background:#2f5d34;color:#fff;border-color:#8fbf6a}
+.cam-soft{position:absolute;inset:0;background:rgba(0,0,0,.88);display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:16px 16px calc(16px + var(--safe-b));color:#fff;z-index:5;text-align:center;font-weight:600}
+.cam-soft img{max-width:100%;max-height:48vh;object-fit:contain;border-radius:12px;margin-bottom:12px;background:#111}
+.cam-soft .btn-row{width:100%}
 .fullimg{position:fixed;inset:0;z-index:3500;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center;flex-direction:column;color:#fff}
 .fullimg img{max-width:100%;max-height:85vh;object-fit:contain}
 

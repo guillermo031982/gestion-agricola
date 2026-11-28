@@ -1,7 +1,7 @@
 // Facturas y gastos de la finca: foto + OCR, categorías, totales, filtros, CSV
 const DEFAULT_CATS = [{ id: 'material', name: 'Material y herramientas' }, { id: 'plantas', name: 'Plantas' }, { id: 'otros', name: 'Otros' }];
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-const INV_PHOTO = { max: 2200, q: 0.85 };
+const INV_PHOTO = { max: 2400, q: 0.92 };
 const IF = { year: 'all', month: 'all', parcel: 'all', cat: 'all' };
 const fmtEur = n => Number(n || 0).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' });
 const invDateStr = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Sin fecha';
@@ -71,7 +71,9 @@ function invoiceForm(inv, opts = {}) {
   const b = openSheet(isNew ? 'Nueva factura' : 'Editar factura', `
     <div id="ifPhotoBox">
       <label>Foto de la factura</label>
-      <div class="btn-row"><button type="button" class="btn" id="ifCam">📷 Cámara</button><button type="button" class="btn" id="ifGal">🖼️ Galería</button></div>
+      <div class="btn-row"><button type="button" class="btn primary" id="ifCam">📷 Cámara del teléfono</button><button type="button" class="btn" id="ifGal">🖼️ Galería</button></div>
+      <button type="button" class="btn block" id="ifApp">📹 Cámara en la app</button>
+      <p class="hint">La cámara del teléfono suele ser más nítida. En la app tienes linterna y puedes tocar para enfocar el ticket.</p>
       <img id="ifPrev" class="preview" hidden alt="Vista previa">
       <div id="ifOcr" class="ocr-status" hidden></div>
       <button type="button" class="btn block" id="ifScan" hidden>🔍 Escanear de nuevo</button>
@@ -119,8 +121,9 @@ function invoiceForm(inv, opts = {}) {
     finally { q('#ifScan').disabled = false; q('#ifSave').disabled = false; }
   }
   const got = async res => { if (!res) return; holder.photo = res; holder.removed = false; showPrev(res.blob); await runScan(); };
-  q('#ifCam').onclick = async () => got(await Photos.takeWithCamera(INV_PHOTO));
+  q('#ifCam').onclick = async () => got(await Photos.fromSystemCamera(INV_PHOTO));
   q('#ifGal').onclick = async () => got(await Photos.fromGallery(INV_PHOTO));
+  q('#ifApp').onclick = async () => got(await Photos.takeWithCamera(INV_PHOTO));
   q('#ifScan').onclick = runScan;
   if (!isNew) q('#ifBack').onclick = () => showInvoice(inv.id);
   q('#ifSave').onclick = async () => {
@@ -146,7 +149,9 @@ function invoiceForm(inv, opts = {}) {
     if (!S.invoices.includes(rec)) S.invoices.push(rec);
     closeSheet(); showView('invoices'); renderInvoices(); toast('🧾 Factura guardada: ' + fmtEur(amount));
   };
-  if (opts.autoPick === 'cam') q('#ifCam').click(); else if (opts.autoPick === 'gal') q('#ifGal').click();
+  if (opts.autoPick === 'phone' || opts.autoPick === 'cam') q('#ifCam').click();
+  else if (opts.autoPick === 'app') q('#ifApp').click();
+  else if (opts.autoPick === 'gal') q('#ifGal').click();
 }
 
 async function showInvoice(id) {

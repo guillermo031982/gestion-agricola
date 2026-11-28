@@ -1,5 +1,5 @@
 // Mi Finca · Gestión agrícola — lógica principal
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtNum = n => Number(n).toLocaleString('es-ES');
@@ -188,14 +188,18 @@ async function setReference() {
 
 // ---------- Plantas ----------
 function photoPickerHTML(prefix) {
-  return `<label>Foto</label>
-    <div class="btn-row"><button type="button" class="btn" id="${prefix}Cam">📷 Cámara</button><button type="button" class="btn" id="${prefix}Gal">🖼️ Galería</button></div>
-    <img id="${prefix}Prev" class="preview" hidden alt="Vista previa">`;
+  return '<label>Foto</label>'
+    + '<div class="btn-row"><button type="button" class="btn primary" id="' + prefix + 'Cam">📷 Cámara del teléfono</button>'
+    + '<button type="button" class="btn" id="' + prefix + 'Gal">🖼️ Galería</button></div>'
+    + '<button type="button" class="btn block" id="' + prefix + 'App">📹 Cámara en la app</button>'
+    + '<p class="hint">La cámara del teléfono suele ser más nítida (autofoco completo). En la app puedes usar la linterna y tocar la pantalla para enfocar.</p>'
+    + '<img id="' + prefix + 'Prev" class="preview" hidden alt="Vista previa">';
 }
-function wirePhotoPicker(root, prefix, holder) {
+function wirePhotoPicker(root, prefix, holder, opts) {
   const show = res => { if (!res) return; holder.photo = res; const im = root.querySelector('#' + prefix + 'Prev'); im.src = URL.createObjectURL(res.blob); im.hidden = false; };
-  root.querySelector('#' + prefix + 'Cam').onclick = async () => show(await Photos.takeWithCamera());
-  root.querySelector('#' + prefix + 'Gal').onclick = async () => show(await Photos.fromGallery());
+  root.querySelector('#' + prefix + 'Cam').onclick = async () => show(await Photos.fromSystemCamera(opts));
+  root.querySelector('#' + prefix + 'Gal').onclick = async () => show(await Photos.fromGallery(opts));
+  root.querySelector('#' + prefix + 'App').onclick = async () => show(await Photos.takeWithCamera(opts));
 }
 async function savePhoto(plantId, res, date, heightCm) {
   const id = uid();
@@ -231,7 +235,7 @@ async function startAddPlant(fix) {
     <button class="btn primary block" id="npSave">💾 Guardar planta</button>`);
   const moonUpd = () => { const m = Moon.info(fromLocalInput(b.querySelector('#npDate').value)); b.querySelector('#npMoon').innerHTML = moonHTML(m); };
   b.querySelector('#npDate').oninput = moonUpd; moonUpd();
-  wirePhotoPicker(b, 'np', holder);
+  wirePhotoPicker(b, 'np', holder, { max: 2000, q: 0.9 });
   b.querySelector('#npSave').onclick = async () => {
     const name = b.querySelector('#npName').value.trim();
     if (!name) { b.querySelector('#npName').focus(); return toast('Escribe el nombre de la planta'); }
@@ -319,7 +323,7 @@ function addEntry(pl) {
     <label for="aeNote">Nota (opcional)</label><input id="aeNote" type="text" placeholder="Ej.: primera floración">
     <button class="btn primary block" id="aeSave">💾 Guardar</button>
     <button class="btn block" id="aeBack">Volver</button>`);
-  wirePhotoPicker(b, 'ae', holder);
+  wirePhotoPicker(b, 'ae', holder, { max: 2000, q: 0.9 });
   b.querySelector('#aeBack').onclick = () => showPlant(pl.id);
   b.querySelector('#aeSave').onclick = async () => {
     const v = b.querySelector('#aeSize').value; const heightCm = v === '' ? null : Number(v);
@@ -538,7 +542,7 @@ async function main() {
   $('btnRcSearch').onclick = searchCatastro;
   $('rcInput').onkeydown = e => { if (e.key === 'Enter') searchCatastro(); };
   $('plantSearch').oninput = renderPlantList; $('plantSort').onchange = renderPlantList;
-  $('btnScanInv').onclick = () => invoiceForm(null, { autoPick: 'cam' });
+  $('btnScanInv').onclick = () => invoiceForm(null, { autoPick: 'phone' });
   $('btnManualInv').onclick = () => invoiceForm(null);
   $('btnCsv').onclick = exportCSV;
   $('btnCats').onclick = manageCategories;
